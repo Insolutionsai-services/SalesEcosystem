@@ -597,6 +597,21 @@
   .plot[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 1px; }
   .plot .corner { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); opacity: .55; }
   .bp-legend .available { background: var(--agent-soft); border-color: var(--agent); } .bp-legend .booked { background: var(--human-soft); border-color: var(--human); } .bp-legend .sold { background: var(--surface-3); border-color: var(--line-strong); }
+  .bp-legend .partial, .plot.partial, .bd-chips button.partial { background: color-mix(in srgb, var(--s1) 16%, var(--surface)); border-color: var(--s1); }
+  .bp-stats { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .b3 { position: relative; height: clamp(360px, 68vh, 620px); border-radius: var(--r); overflow: hidden; background: #0b2236; }
+  .b3 canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; } .b3 canvas.over { cursor: pointer; } .b3 canvas:active { cursor: grabbing; }
+  .b3-tip { position: absolute; pointer-events: none; transform: translate(-50%, calc(-100% - 14px)); background: #f3fbff; color: #0b2236; border-radius: 8px; padding: 5px 10px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+  .b3-btns { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
+  .b3-btns button { border: 1px solid #ffffff40; background: #0b2236cc; color: #eaf6ff; border-radius: 8px; min-width: 34px; height: 34px; padding: 0 10px; font: inherit; font-size: .84rem; cursor: pointer; } .b3-btns button:hover { background: #17405f; }
+  .b3-empty { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 150px); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 18px; border-radius: 12px; background: #f3fbff; color: #0b2236; font-size: .84rem; text-align: center; } .b3-empty[hidden] { display: none; }
+  .b3-hint { position: absolute; left: 14px; bottom: 10px; font-size: .74rem; color: #b9d4e6; pointer-events: none; }
+  .bd-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .bd-chips button { border: 1.5px solid var(--line-strong); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 5px 9px; font: inherit; font-size: .78rem; cursor: pointer; }
+  .bd-chips button.available { border-color: var(--agent); } .bd-chips button.booked { border-color: var(--human); background: var(--human-soft); } .bd-chips button.sold { color: var(--muted); background: var(--surface-3); }
+  .bd-chips button[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; } .bd-chips button:disabled { opacity: .45; cursor: not-allowed; }
+  .bd-grid { display: grid; gap: 0 14px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .bd-ex { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; font-size: .84rem; } .bd-ex select { width: auto; } .bd-ex input { width: 74px; }
   .facts-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: .88rem; } .facts-list dt { color: var(--muted); } .facts-list dd { margin: 0; text-align: right; font-weight: 600; }
   .who-box { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
   .broker { border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); margin-bottom: 10px; overflow: hidden; }
@@ -1075,9 +1090,14 @@
           <select id="bpVenture" style="width:auto" aria-label="Venture"></select></div>
         <div class="bp-stats" id="bpStats"></div>
         <div class="bp-layout">
-          <div class="panel"><div class="panel-head"><h2>Plot layout</h2>
-            <div class="bp-legend"><span><i class="available"></i>Available</span><span><i class="booked"></i>Booked</span><span><i class="sold"></i>Sold</span></div></div>
-            <div class="bp-map" id="bpMap"></div></div>
+          <div class="panel"><div class="panel-head"><div class="seg" role="group" aria-label="View" id="bpView"><button type="button" data-view="3d">3D community</button><button type="button" data-view="2d">Flat map</button></div>
+            <div class="bp-legend"><span><i class="available"></i>Available</span><span><i class="booked"></i>Booked</span><span><i class="sold"></i>Sold</span><span><i class="partial"></i>Selling flat by flat</span></div></div>
+            <div class="b3" id="b3" hidden><canvas id="b3c" role="img" aria-label="3D view of the community. The flat map lists the same plots as buttons."></canvas>
+              <div class="b3-tip" id="b3Tip" hidden></div>
+              <div class="b3-btns"><button type="button" id="b3Home" hidden>Whole community</button><button type="button" data-zoom="1.3" aria-label="Zoom in">+</button><button type="button" data-zoom="0.77" aria-label="Zoom out">−</button></div>
+              <div class="b3-empty" id="b3Empty" data-admin hidden><b>No buildings here yet</b><span>Add floors and flats to your plots and they will stand here.</span><button class="btn human" type="button" id="b3Setup">Add buildings</button></div>
+              <div class="b3-hint">Scroll to zoom · drag to turn · Shift + drag to move · click a plot</div></div>
+            <div class="bp-map" id="bpMap" hidden></div></div>
           <aside class="panel" id="bpDetail" aria-live="polite"></aside>
         </div>
       </section>
@@ -1177,6 +1197,25 @@
           <div class="row" data-admin><button class="btn human" id="aiSave">Save key</button><button class="btn ghost" id="aiRemove" hidden>Remove key</button></div>
           <p class="tiny muted" style="margin:0" data-member-note>Only the sales lead can change the AI key.</p>
         </div>
+        <form class="panel stack" style="margin-top:22px" id="bdForm" data-industry="realestate" data-admin hidden novalidate>
+          <div class="panel-head"><h2>Community &amp; buildings</h2><select id="bdVenture" style="width:auto" aria-label="Venture"></select></div>
+          <p class="small muted" style="margin:0">Choose one or more plots, describe the building and save. Plots without a building stay as land. Every flat joins your catalog, so it can be quoted, booked and paid for.</p>
+          <div><div class="row" style="justify-content:space-between"><b class="small">1. Plots</b><button class="btn sm ghost" type="button" id="bdAll">Select all free land</button></div><div class="bd-chips" id="bdPlots"></div></div>
+          <div><b class="small">2. Every floor</b><div class="bd-grid">
+            <div><label for="bdFloors">Floors, with ground</label><input id="bdFloors" type="number" min="1" max="40" value="5"></div>
+            <div><label for="bdPer">Flats per floor</label><input id="bdPer" type="number" min="1" max="12" value="2"></div>
+            <div><label for="bd2">2 BHK per floor</label><input id="bd2" type="number" min="0" max="12" value="1"></div>
+            <div><label for="bd3">3 BHK per floor</label><input id="bd3" type="number" min="0" max="12" value="1"></div>
+            <div><label for="bdLifts">Lifts (0 = no lift)</label><input id="bdLifts" type="number" min="0" max="8" value="1"></div>
+            <div><label for="bdPark">Parking per flat</label><input id="bdPark" type="number" min="0" max="4" value="1"></div></div></div>
+          <div><div class="row" style="justify-content:space-between"><b class="small">3. Floors that are different</b><button class="btn sm ghost" type="button" id="bdAddEx">Add a different floor</button></div><div id="bdEx"></div></div>
+          <div><b class="small">4. Size and price</b><div class="bd-grid">
+            <div><label for="bdA2">2 BHK area (sq ft)</label><input id="bdA2" type="number" min="0"></div><div><label for="bdP2">2 BHK price (₹)</label><input id="bdP2" type="number" min="0"></div>
+            <div><label for="bdA3">3 BHK area (sq ft)</label><input id="bdA3" type="number" min="0"></div><div><label for="bdP3">3 BHK price (₹)</label><input id="bdP3" type="number" min="0"></div>
+            <div><label for="bdWhole">Whole building (₹)</label><input id="bdWhole" type="number" min="0" placeholder="Sum of its flats"></div></div></div>
+          <div class="small" id="bdSum" aria-live="polite"></div>
+          <div class="row"><button class="btn human" type="submit" id="bdSave">Save building</button><button class="btn ghost" type="button" id="bdRemove" hidden>Remove building</button></div>
+        </form>
         <div class="panel stack" style="margin-top:22px">
           <div class="panel-head"><h2>Team &amp; access</h2><span class="small muted">People who can sign in. The sales lead runs everything and decides what each sales rep can open and change.</span></div>
           <div id="teamList"><div class="skeleton" style="height:60px"></div></div>
@@ -2211,36 +2250,292 @@ $("#anMoney").addEventListener("click", (e) => { if (e.target.closest("[data-got
 $("#anTiles").addEventListener("click", (e) => { if (e.target.closest("[data-goto]")) { e.preventDefault(); $("#quoteStatus").value = "won"; } });  // the page opens via data-goto
 
 // ---------- real estate: blueprint and clients ----------
-const PLOT_STATUS = { available: "Available", booked: "Booked", sold: "Sold" };
-state.bp = { data: null, venture: null, sku: null };
+const PLOT_STATUS = { available: "Available", booked: "Booked", sold: "Sold", partial: "Selling flat by flat" };
+state.bp = { data: null, venture: null, sku: null, floor: null, flat: null, view: store.get("sc_bpview") || "3d" };
+const flatStatus = (p, f) => (p.buyer ? p.status : f.status);  // sold whole: every flat went with the building
 const statTile = (lbl, val, sub, cls = "") => `<div class="tile ${cls}"><span class="lbl">${lbl}</span><span class="val num">${val}</span><span class="sub">${sub}</span></div>`;
 function plotDetail(p, v) {
   const box = $("#bpDetail");
   if (!p) { box.innerHTML = `<div class="empty"><svg class="i" viewBox="0 0 24 24"><path d="M3 3h18v18H3z"/><path d="M3 12h18M12 3v18"/></svg>Click a plot to see its price and buyer</div>`; return; }
-  const b = p.buyer, label = p.status === "sold" ? "Purchased by" : "Booked by";
-  box.innerHTML = `<div class="panel-head"><h2>Plot ${p.no}</h2>${pill(PLOT_STATUS[p.status], p.status === "available" ? "agent" : p.status === "booked" ? "human" : "")}</div>
-    <div class="small muted" style="margin:-8px 0 12px">${esc(v.name)}${v.location ? ` · ${esc(v.location)}` : ""}</div>
-    <dl class="facts-list"><dt>Size</dt><dd>${p.size} sq yd</dd><dt>Facing</dt><dd>${esc(p.facing || "–")}${p.corner ? " · corner" : ""}</dd>
-      <dt>Road</dt><dd>${p.road ? p.road + " ft" : "–"}</dd><dt>Price</dt><dd class="num">${money(p.price)}</dd></dl>
-    ${b ? `<div class="who-box"><div class="eyebrow" style="margin-bottom:8px">${label}</div>
+  const g = p.building, tone = (s) => (s === "available" ? "agent" : s === "booked" ? "human" : "");
+  const buyer = (b, status, none) => b ? `<div class="who-box"><div class="eyebrow" style="margin-bottom:8px">${status === "sold" ? "Purchased by" : "Booked by"}</div>
       <dl class="facts-list"><dt>Name</dt><dd><a href="#" data-contact="${b.contact_id}">${esc(b.name)}</a></dd><dt>Phone</dt><dd>${esc(b.phone || "–")}</dd>
         <dt>Cost</dt><dd class="num">${money(b.price)}</dd>
-        ${p.status === "sold" ? `<dt>Paid</dt><dd class="num">${money(b.paid)}</dd><dt>Due</dt><dd class="num" style="color:${b.due ? "var(--human)" : "var(--good)"}">${b.due ? money(b.due) : "Cleared"}</dd>` : ""}
-        <dt>${p.status === "sold" ? "Sold on" : "Quoted on"}</dt><dd>${shortDate(b.date)}</dd>
+        ${status === "sold" ? `<dt>Paid</dt><dd class="num">${money(b.paid)}</dd><dt>Due</dt><dd class="num" style="color:${b.due ? "var(--human)" : "var(--good)"}">${b.due ? money(b.due) : "Cleared"}</dd>` : ""}
+        <dt>${status === "sold" ? "Sold on" : "Quoted on"}</dt><dd>${shortDate(b.date)}</dd>
         <dt>Source</dt><dd>${b.client ? `Client · ${esc(b.client)}` : "Our lead"}</dd></dl></div>`
-      : `<div class="who-box small muted">Nobody has bought this plot yet.</div>`}`;
+    : `<div class="who-box small muted">${none}</div>`;
+  let inside = "";
+  if (g) {
+    const { floor, flat } = state.bp, f = g.flats.find((x) => x.sku === flat), level = g.levels[floor], on = g.flats.filter((x) => x.floor === floor);
+    const free = (fs) => fs.filter((x) => flatStatus(p, x) === "available").length;
+    inside = `<div class="who-box"><div class="eyebrow">Floors</div><div class="bd-chips">${[...g.levels].reverse().map((l) => { const fs = g.flats.filter((x) => x.floor === l.n);
+        return `<button type="button" data-floor="${l.n}" aria-pressed="${l.n === floor}">${l.name} · ${l.use === "flats" ? `${free(fs)} free` : l.use}</button>`; }).join("")}</div></div>`
+      + (level ? `<div class="who-box"><div class="eyebrow">${level.name}</div>${on.length ? `<div class="bd-chips">${on.map((x) => `<button type="button" class="${flatStatus(p, x)}" data-flat="${esc(x.sku)}" aria-pressed="${x.sku === flat}">${x.no} · ${x.bhk} BHK</button>`).join("")}</div>`
+        : `<div class="small muted" style="margin-top:6px">This floor is for ${level.use}.</div>`}</div>` : "")
+      + (f ? `<div class="who-box"><div class="panel-head" style="margin-bottom:8px"><h2>Flat ${f.no}</h2>${pill(PLOT_STATUS[flatStatus(p, f)], tone(flatStatus(p, f)))}</div>
+        <dl class="facts-list"><dt>Type</dt><dd>${f.bhk} BHK</dd><dt>Area</dt><dd>${Number(f.area).toLocaleString("en-IN")} sq ft</dd><dt>Floor</dt><dd>${floorName(f.floor)}</dd><dt>Price</dt><dd class="num">${money(f.price)}</dd>
+          <dt>Parking</dt><dd>${f.parking.length ? `${f.parking.map((n) => "P" + n).join(", ")} · ${esc(f.parking_at)}` : "None"}</dd></dl>
+        ${p.buyer ? "" : buyer(f.buyer, f.status, "Nobody has bought this flat yet.")}</div>` : "");
+  }
+  const whole = p.buyer || !g ? buyer(p.buyer, p.status, "Nobody has bought this plot yet.") : "";
+  box.innerHTML = `<div class="panel-head"><h2>Plot ${p.no}</h2>${pill(PLOT_STATUS[p.status], tone(p.status))}</div>
+    <div class="small muted" style="margin:-8px 0 12px">${esc(v.name)}${v.location ? ` · ${esc(v.location)}` : ""}</div>
+    <dl class="facts-list"><dt>Size</dt><dd>${p.size} sq yd</dd><dt>Facing</dt><dd>${esc(p.facing || "–")}${p.corner ? " · corner" : ""}</dd>
+      <dt>Road</dt><dd>${p.road ? p.road + " ft" : "–"}</dd>${g ? `<dt>Building</dt><dd>${g.floors} floors, ${g.flats.length} flats</dd><dt>Lift</dt><dd>${g.lifts || "No"}</dd>
+      <dt>Parking</dt><dd>${g.parking_per_flat ? `${g.parking_per_flat} per flat · ${esc(g.parking_at)}` : "None"}</dd>` : ""}<dt>${g ? "Whole building" : "Price"}</dt><dd class="num">${money(p.price)}</dd></dl>${whole}${inside}`;
 }
+// The community in 3D on a plain canvas, no library. A frame is drawn only when something changes; when the view settles the loop stops, so an open page costs nothing.
+// shortcut: plots are placed five to a row by number, not surveyed positions; add x/y per plot when a real layout drawing is available.
+const b3 = { v: null, cam: null, to: null, plots: [], props: [], hits: [], hover: null, raf: 0, last: 0, frames: 0 };
+const B = { PW: 12, PD: 16, ROAD: 8, FH: 3, BW: 9, BD: 9.5, HALL: 1.5 };  // metres, roughly
+const B3_WALL = { available: ["#c4ece3", "#8fcabd", "#e9fbf7"], booked: ["#ffd9a3", "#dfa95f", "#fff0d6"], sold: ["#b4c2d0", "#8798a9", "#dbe4ec"], lift: ["#8fb6ff", "#6287d6", "#c6d9ff"], shops: ["#e3c9ff", "#b392d8", "#f3e8ff"], slab: ["#e8f1f6", "#b7c8d3", "#f6fbfe"], car: ["#ffb454", "#c98226", "#ffd79c"] };
+const B3_LINE = { available: "#4fe0c1", booked: "#ffb454", sold: "#a9bccd", partial: "#7cc4ff" };
+const b3rand = (n) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
+const b3ctx = $("#b3c").getContext("2d");
+const b3glow = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const x = c.getContext("2d"), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "#ffe9a8cc"); g.addColorStop(.35, "#ffd67a55"); g.addColorStop(1, "#ffd67a00"); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return c; })();
+function b3build(v) {  // where everything stands; done once per venture
+  const cols = v.plots.length > 60 ? 10 : 5, rows = Math.ceil(v.plots.length / cols);
+  b3.W = cols * B.PW + 2 * B.ROAD; b3.D = rows * B.PD + (Math.ceil(rows / 2) + 1) * B.ROAD; b3.rows = rows;
+  b3.plots = v.plots.map((p, i) => {
+    const r = Math.floor(i / cols), x = B.ROAD + (i % cols + .5) * B.PW, z = B.ROAD * (1 + Math.floor(r / 2)) + (r + .5) * B.PD, front = r % 2 ? 1 : -1;  // each pair of rows stands back to back
+    const g = p.building, floors = g ? g.levels.map((l) => ({ ...l, flats: g.flats.filter((f) => f.floor === l.n) })) : [];
+    return { p, g, floors, x, z, front, bz: z - front * 2, i };
+  });
+  b3.big = b3.plots.reduce((n, o) => n + (o.g?.flats.length || 0), 0) > 600;
+  b3.props = [];
+  const tree = (x, z, s) => b3.props.push({ kind: "tree", x, z, s: .75 + b3rand(s) * .5, c: b3rand(s + 5) });
+  b3.plots.forEach((o) => {
+    const n = o.i * 9;
+    if (o.g) { b3.props.push({ kind: "house", x: o.x, z: o.bz, o }); tree(o.x - 4.9, o.z + o.front * 6.9, n); }
+    else [[-4, 3.5], [3.8, -4.5], [1.5, 5.2], [-2.5, -5.5]].forEach(([dx, dz], k) => tree(o.x + dx + b3rand(n + k) * 1.5, o.z + dz, n + k));
+    if (o.i % 2 === 0) b3.props.push({ kind: "lamp", x: o.x - B.PW / 2, z: o.z + o.front * (B.PD / 2 + 1) });
+  });
+  for (let z = 4; z < b3.D - 2; z += 9) { tree(1.4, z, z); tree(b3.W - 1.4, z + 3, z + 40); }
+  for (const x of [b3.W / 2 - 6, b3.W / 2 + 6]) b3.props.push({ kind: "lamp", x, z: b3.D + 3 });
+}
+const b3still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function b3fit() {  // the whole community in view
+  const c = $("#b3c"), yaw = -.62, pitch = .62, w = b3.W + 10, d = b3.D + 14;
+  const k = Math.min(c.clientWidth / (w * Math.cos(yaw) + d * Math.sin(-yaw)), c.clientHeight / ((w * Math.sin(-yaw) + d * Math.cos(yaw)) * Math.sin(pitch) + 16));
+  return { yaw, pitch, k, x: b3.W / 2, z: b3.D / 2 + 1, y: 3, slide: 0, focus: 0 };
+}
+function b3aim() {  // where the camera should go for what is selected
+  const c = $("#b3c"), o = b3.plots.find((x) => x.p.sku === state.bp.sku), to = b3fit();
+  if (o) {
+    const open = o.g && state.bp.floor != null, h = o.floors.length * B.FH, side = Math.min(c.clientWidth, c.clientHeight * 1.5);
+    let yaw = o.front > 0 ? -.5 : Math.PI - .5;  // its road side faces you
+    yaw += 2 * Math.PI * Math.round(((b3.cam?.yaw ?? yaw) - yaw) / (2 * Math.PI));
+    Object.assign(to, { yaw, pitch: open ? .8 : .55, x: o.x, z: o.bz + (open ? o.front * 6 : o.front), y: open ? state.bp.floor * B.FH : h / 2,
+      k: Math.min(side / 30, open ? 99 : c.clientHeight * .72 / (h * .85 + 11)), slide: open ? 1 : 0, focus: o.g ? 1 : 0 });
+  }
+  b3.to = to; $("#b3Home").hidden = !o;
+  if (!b3.cam || b3still()) b3.cam = { ...to };
+  b3go();
+}
+function b3go() { if (!b3.raf && state.page === "blueprint" && !$("#b3").hidden) { b3.last = performance.now(); b3.raf = requestAnimationFrame(b3step); } }
+function b3step(now) {
+  b3.raf = 0;
+  const dt = Math.max(0, Math.min(.05, (now - b3.last) / 1000)), a = 1 - Math.exp(-dt * 6); b3.last = now;
+  let moving = b3.rise < 1;
+  if (moving) b3.rise = Math.min(1, b3.rise + dt / 1.8);
+  for (const key in b3.to) { const gap = b3.to[key] - b3.cam[key]; if (Math.abs(gap) > (key === "yaw" || key === "pitch" ? .001 : .01)) { b3.cam[key] += gap * a; moving = true; } else b3.cam[key] = b3.to[key]; }
+  b3draw();
+  if (moving) { if (state.page === "blueprint" && !document.hidden) b3.raf = requestAnimationFrame(b3step); else b3.cam = { ...b3.to }; }
+}
+function b3size() {
+  const c = $("#b3c"), r = Math.min(devicePixelRatio || 1, 1.5);  // sharper than this only costs battery
+  if (!c.clientWidth) return;
+  c.width = c.clientWidth * r; c.height = c.clientHeight * r; b3.r = r;
+  if (b3.v) b3aim();
+}
+function b3draw() {
+  const c = $("#b3c"), x = b3ctx, cam = b3.cam, w = c.clientWidth, h = c.clientHeight, sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw), sp = Math.sin(cam.pitch), cp = Math.cos(cam.pitch), k = cam.k;
+  const { floor, flat } = state.bp, sel = b3.plots.find((o) => o.p.sku === state.bp.sku), rise = b3.rise;
+  const depth = (X, Z) => X * sy + Z * cy;
+  const P = (X, Y, Z) => [w / 2 + ((X - cam.x) * cy - (Z - cam.z) * sy) * k, h * .54 + (((X - cam.x) * sy + (Z - cam.z) * cy) * sp - (Y - cam.y * cam.focus) * cp) * k];
+  const path = (pts) => { x.beginPath(); pts.forEach((q, i) => (i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]))); x.closePath(); };
+  const poly = (pts, fill, line, lw = 1) => { path(pts); if (fill) { x.fillStyle = fill; x.fill(); } if (line) { x.strokeStyle = line; x.lineWidth = lw; x.stroke(); } return pts; };
+  const flatRect = (X, Z, W, D, Y = 0) => [P(X - W / 2, Y, Z - D / 2), P(X + W / 2, Y, Z - D / 2), P(X + W / 2, Y, Z + D / 2), P(X - W / 2, Y, Z + D / 2)];
+  const text = (s, at, size, color, back) => { x.font = `600 ${size}px Figtree, system-ui, sans-serif`; x.textAlign = "center"; x.textBaseline = "middle";
+    if (back) { const tw = x.measureText(s).width + 10; x.fillStyle = back; x.fillRect(at[0] - tw / 2, at[1] - size * .75, tw, size * 1.5); } x.fillStyle = color; x.fillText(s, at[0], at[1]); };
+  b3.frames++; b3.hits = [];
+  x.setTransform(b3.r, 0, 0, b3.r, 0, 0); x.globalAlpha = 1; x.lineJoin = "round";
+  x.fillStyle = "#0b2236"; x.fillRect(0, 0, w, h);
+  // blueprint paper
+  x.strokeStyle = "#2b5f8640"; x.lineWidth = 1; x.beginPath();
+  for (let n = -5; n <= 22; n++) for (const [p, q] of [[P(n * 8, 0, -40), P(n * 8, 0, b3.D + 40)], [P(-40, 0, n * 8), P(b3.W + 40, 0, n * 8)]]) { x.moveTo(...p); x.lineTo(...q); }
+  x.stroke();
+  const { W, D } = b3;
+  poly(flatRect(W / 2, D / 2, W, D), "#1d3346"); poly(flatRect(W / 2, D + 7, 9, 14), "#1d3346");  // roads, and the way in
+  x.setLineDash([k * 1.6, k * 1.6]); x.strokeStyle = "#d6e6f066"; x.beginPath();
+  for (let r = 0, z = B.ROAD / 2; r <= Math.ceil(b3.rows / 2); r++, z += 2 * B.PD + B.ROAD) { x.moveTo(...P(4, 0, Math.min(z, D - 4))); x.lineTo(...P(W - 4, 0, Math.min(z, D - 4))); }
+  for (const X of [4, W - 4]) { x.moveTo(...P(X, 0, 4)); x.lineTo(...P(X, 0, D - 4)); }
+  x.stroke(); x.setLineDash([]);
+  const lampSize = 13 * k;
+  // plots: green land with a border in the colour of its status
+  for (const o of b3.plots) {
+    const on = o === sel, over = b3.hover?.sku === o.p.sku, up = over || on ? .5 : 0;
+    x.globalAlpha = on ? 1 : 1 - .6 * cam.focus;
+    if (up) poly(flatRect(o.x, o.z, B.PW - .6, B.PD - .6), "#07182799");
+    const pts = flatRect(o.x, o.z, B.PW - .6, B.PD - .6, up);
+    const edge = rise < 1 ? Math.hypot(W, D) * k : 0;  // the opening: borders draw themselves
+    if (edge) { x.setLineDash([edge * rise, edge]); }
+    poly(pts, rise < .25 ? null : o.g ? "#2c5b4d" : over ? "#43a066" : b3rand(o.i) > .5 ? "#2f7d4b" : "#348552", on ? "#fff" : B3_LINE[o.p.status], on || over ? 3 : 1.6);
+    if (edge) x.setLineDash([]);
+    b3.hits.push({ pts, sku: o.p.sku });
+    if (k > 4) text(o.p.no ?? "", P(o.x + 4, up, o.z + o.front * 6.8), Math.min(16, k * 1.7), "#eafff5");
+  }
+  x.globalAlpha = 1 - .6 * cam.focus;
+  for (const q of b3.props) if (q.kind === "lamp") { const [X, Y] = P(q.x, 0, q.z); x.drawImage(b3glow, X - lampSize / 2, Y - lampSize * sp / 2, lampSize, lampSize * sp); }
+  // a box: only the sides that face you. `hit` makes it clickable
+  const box = (X, Z, W1, D1, Y, H, col, { top = true, windows = 0, hit, line = "#0b2236aa", lw = .8 } = {}) => {
+    const a = W1 / 2, b = D1 / 2, sx = sy > 0 ? a : -a, sz = cy > 0 ? b : -b, seen = [];
+    for (const [f, t, shade] of [[[X + sx, Z - b], [X + sx, Z + b], 1], [[X - a, Z + sz], [X + a, Z + sz], 0]]) {
+      seen.push(poly([P(f[0], Y, f[1]), P(t[0], Y, t[1]), P(t[0], Y + H, t[1]), P(f[0], Y + H, f[1])], col[shade], line, lw));
+      if (windows && k > 4.5 && H > 2) {
+        const len = Math.hypot(t[0] - f[0], t[1] - f[1]), n = Math.max(1, Math.round(len / 2.2));
+        for (let i = 0; i < n; i++) { const u = (i + .25) / n, v = (i + .75) / n, at = (s, y) => P(f[0] + (t[0] - f[0]) * s, Y + y, f[1] + (t[1] - f[1]) * s);
+          poly([at(u, .9), at(v, .9), at(v, 2.2), at(u, 2.2)], b3rand(windows * 7 + i * 3 + shade) > .45 ? "#ffe9a0" : "#2f5f80"); }
+      }
+    }
+    if (top) seen.push(poly([P(X - a, Y + H, Z - b), P(X + a, Y + H, Z - b), P(X + a, Y + H, Z + b), P(X - a, Y + H, Z + b)], col[2], line, lw));
+    if (hit) seen.forEach((pts) => b3.hits.push({ pts, ...hit }));
+  };
+  const cells = (o, l, Z) => {  // the rooms on a floor: one row on the road side, one behind, the lift in the hall between them
+    const n = l.flats.length, f1 = Math.ceil(n / 2), out = [], half = (B.BD - B.HALL) / 2;
+    l.flats.forEach((f, i) => { const inFront = i < f1, m = n === 1 ? 1 : inFront ? f1 : n - f1, at = inFront ? i : i - f1, wd = B.BW / m;
+      out.push({ f, x: o.x - B.BW / 2 + wd * (at + .5), z: n === 1 ? Z : Z + o.front * (inFront ? 1 : -1) * (half + B.HALL) / 2, w: wd, d: n === 1 ? B.BD : half }); });
+    if (n > 1 && o.g.lifts) out.push({ x: o.x, z: Z, w: Math.min(B.BW, 1.5 * o.g.lifts), d: B.HALL });
+    return out.sort((p, q) => depth(p.x, p.z) - depth(q.x, q.z));
+  };
+  const house = (o) => {
+    const on = o === sel, grow = rise * (o.floors.length + 3), slide = on ? cam.slide : 0, order = o.floors.map((l) => l.n), hit = (extra) => ({ sku: o.p.sku, ...(on ? extra : {}) });
+    if (slide && o.front * cy > 0) order.push(...order.splice(floor, 1)); else if (slide) order.unshift(...order.splice(floor, 1));
+    for (const n of order) {
+      const l = o.floors[n], H = B.FH * Math.min(1, grow - n - 1), out = slide && n === floor ? o.front * slide * (B.BD + 3) : 0, Z = o.bz + out, Y = n * B.FH;
+      if (H <= 0) continue;
+      const top = n === o.floors.length - 1 || H < B.FH || (slide > 0 && (n === floor || n === floor - 1));
+      if (l.use === "parking") {
+        if (n) poly(flatRect(o.x, Z, B.BW, B.BD, Y), "#3b5568"); else poly(flatRect(o.x, Z, B.BW, B.BD, .04), "#24435a");
+        for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]].sort((p, q) => depth(p[0], p[1]) - depth(q[0], q[1]))) box(o.x + dx * 4.1, Z + dz * 4.3, .7, .7, Y, H, B3_WALL.slab, { top: false });
+        box(o.x, Z, B.BW, B.BD, Y + H - .35, .35, B3_WALL.slab, { top, hit: hit({ floor: n }) });
+      } else if (l.use === "shops" || !l.flats.length) box(o.x, Z, B.BW, B.BD, Y, H, B3_WALL.shops, { top, windows: o.i + n + 1, hit: hit({ floor: n }) });
+      else if (b3.big && !on) {  // thousands of flats: from afar a floor is one block, coloured when all its flats share a status
+        const st = flatStatus(o.p, l.flats[0]);
+        box(o.x, Z, B.BW, B.BD, Y, H, B3_WALL[l.flats.every((f) => flatStatus(o.p, f) === st) ? st : "slab"], { top, hit: hit() });
+      } else for (const q of cells(o, l, Z)) {
+        const mine = q.f && q.f.sku === flat;
+        box(q.x, q.z, q.w, q.d, Y, H, q.f ? B3_WALL[flatStatus(o.p, q.f)] : B3_WALL.lift, { top, windows: q.f ? o.i * 50 + n * 9 + q.x : 0, hit: hit({ floor: n, flat: q.f?.sku }), line: mine ? "#ff7a1a" : "#0b2236aa", lw: mine ? 3 : .8 });
+        if (on && q.f && !slide && rise === 1) text(q.f.no, P(q.x, Y + 1.55, q.z + (cy > 0 ? 1 : -1) * q.d / 2), Math.min(13, k * .5), "#0b2236", "#ffffffe6");  // the flat numbers on the building you picked
+      }
+    }
+    if (rise === 1 && o.g.lifts && !slide) box(o.x, o.bz, 1.5 * o.g.lifts, 1.8, o.floors.length * B.FH, 1.5, B3_WALL.lift);
+  };
+  const tree = (q) => { const g = Math.min(1, rise * 1.6) * q.s, [X, Y] = P(q.x, 0, q.z), r = 1.5 * g * k, t = Y - 2.6 * g * k * cp;
+    x.strokeStyle = "#6b4a2f"; x.lineWidth = Math.max(1, .3 * k); x.beginPath(); x.moveTo(X, Y); x.lineTo(X, t); x.stroke();
+    x.fillStyle = q.c > .5 ? "#2f8f4e" : "#3aa35c"; x.beginPath(); x.arc(X, t - r * .4, r, 0, 7); x.fill(); x.fillStyle = "#7bd38d66"; x.beginPath(); x.arc(X - r * .25, t - r * .7, r * .55, 0, 7); x.fill(); };
+  const lamp = (q) => { const g = Math.min(1, rise * 1.6), a = P(q.x, 0, q.z), b = P(q.x, 4.6 * g, q.z), s = 5 * k; x.strokeStyle = "#c9d9e4"; x.lineWidth = Math.max(1, .16 * k); x.beginPath(); x.moveTo(...a); x.lineTo(...b); x.stroke();
+    x.drawImage(b3glow, b[0] - s / 2, b[1] - s / 2, s, s); x.fillStyle = "#fff4cf"; x.beginPath(); x.arc(b[0], b[1], Math.max(1.5, .32 * k), 0, 7); x.fill(); };
+  // the compound wall: far sides first, near sides last; the gate stands in the front one
+  const wall = (near) => {
+    const hgt = 1.7 * Math.min(1, rise * 1.6), sides = [[0, D / 2, .5, D, sy < 0], [W, D / 2, .5, D, sy > 0], [W / 2, 0, W, .5, cy < 0], [W / 4 - 2.5, D, W / 2 - 5, .5, cy > 0], [W * .75 + 2.5, D, W / 2 - 5, .5, cy > 0]];
+    for (const [X, Z, W1, D1, isNear] of sides) if (isNear === near) box(X, Z, W1, D1, 0, hgt, ["#9db9c9", "#7d9aab", "#cfe2ec"]);
+    if ((cy > 0) === near) { for (const s of [-5, 5]) box(W / 2 + s, D, 1.4, 1.4, 0, hgt * 3, ["#d9c08a", "#b59a63", "#f1e0b6"]); box(W / 2, D, 11.4, .8, hgt * 3, .9, ["#d9c08a", "#b59a63", "#f1e0b6"]); if (k > 3) text(b3.v.name, P(W / 2, hgt * 3 + 2.3, D), Math.min(15, 1.6 * k), "#ffeec2"); }
+  };
+  wall(false);
+  b3.props.sort((p, q) => depth(p.x, p.z) - depth(q.x, q.z));
+  for (const q of b3.props) if (q.o !== sel || !sel) q.kind === "house" ? house(q.o) : q.kind === "tree" ? tree(q) : lamp(q);
+  wall(true);
+  x.globalAlpha = 1;
+  if (!sel?.g) return;
+  // the chosen building in front of everything, with its parking
+  const park = sel.floors.findIndex((l) => l.use === "parking"), total = Math.max(0, ...sel.g.flats.flatMap((f) => f.parking)), mine = sel.g.flats.find((f) => f.sku === flat)?.parking || [];
+  const PX = B.BW - 1.5, area = mine.length ? { x: sel.x + (sy > 0 ? 1 : -1) * cam.slide * (B.BW + 2.5), z: sel.bz, d: B.BD - 1.5, y: .7 }  // a flat is chosen: its parking slides out beside the building, or the floors would hide it
+    : park < 0 ? { x: sel.x, z: sel.z + sel.front * 5.2, d: 4.2, y: .6 } : { x: sel.x, z: sel.bz + (park === floor ? sel.front * cam.slide * (B.BD + 3) : 0), d: B.BD - 1.5, y: park * B.FH + .1 };
+  const across = Math.max(1, Math.ceil(Math.sqrt(total * PX / area.d * 1.8))), deep = Math.max(1, Math.ceil(total / across)), sw = PX / across, sd = area.d / deep;
+  const slot = (n) => [area.x - PX / 2 + sw * ((n - 1) % across + .5), area.z + area.d / 2 - sd * (Math.floor((n - 1) / across) + .5)];
+  const bays = () => { for (let n = 1; n <= total; n++) { const [X, Z] = slot(n); poly(flatRect(X, Z, sw * .88, sd * .9, area.y), "#1d334688", "#d6e6f0aa"); } };
+  if (park < 0 && !mine.length) bays();
+  house(sel);
+  if (mine.length) { poly(flatRect(area.x, area.z, B.BW, B.BD, area.y - .1), "#24435a", "#d6e6f0"); bays(); text(`Parking · ${sel.g.parking_at}`, P(area.x, area.y, area.z + (cy > 0 ? 1 : -1) * (B.BD / 2 + 1.2)), 11, "#0b2236", "#ffffffcc"); }
+  else if (park >= 0 && park === floor) bays();
+  for (const n of mine) { const [X, Z] = slot(n); poly(flatRect(X, Z, sw * .88, sd * .9, area.y), "#ff7a1a66", "#ff7a1a", 2); box(X, Z, sw * .6, sd * .66, area.y, Math.min(1.2, sw * .5), B3_WALL.car); text("P" + n, P(X, area.y + 2.2, Z), 12, "#0b2236", "#ffd79c"); }
+  if (floor != null && cam.slide > .6) for (const q of cells(sel, sel.floors[floor], sel.bz + sel.front * cam.slide * (B.BD + 3))) text(q.f ? `${q.f.no} · ${q.f.bhk} BHK` : "Lift", P(q.x, (floor + 1) * B.FH, q.z), 11, "#0b2236", q.f?.sku === flat ? "#ffb454" : "#ffffffcc");
+}
+function b3hit(e) {  // the last thing drawn under the cursor
+  const r = $("#b3c").getBoundingClientRect(), X = e.clientX - r.left, Y = e.clientY - r.top;
+  return b3.hits.findLast(({ pts }) => { let inside = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [a, b] = pts[i], [c, d] = pts[j]; if (b > Y !== d > Y && X < (c - a) * (Y - b) / (d - b) + a) inside = !inside; } return inside; });
+}
+function b3move(set) { Object.assign(b3.to, set); Object.assign(b3.cam, set); b3go(); }
+function b3zoom(by, px = $("#b3c").clientWidth / 2, py = $("#b3c").clientHeight * .54) {  // keeps the spot under the cursor where it is
+  const c = b3.cam, w = $("#b3c").clientWidth, h = $("#b3c").clientHeight, k = Math.min(60, Math.max(1.5, c.k * by)), g = 1 / c.k - 1 / k, a = (px - w / 2) * g, d = (py - h * .54) * g / Math.sin(c.pitch);
+  b3move({ k, x: c.x + a * Math.cos(c.yaw) + d * Math.sin(c.yaw), z: c.z - a * Math.sin(c.yaw) + d * Math.cos(c.yaw) });
+}
+const b3touch = new Map();
+let b3drag = 0;
+$("#b3c").addEventListener("wheel", (e) => { e.preventDefault(); const r = e.target.getBoundingClientRect(); b3zoom(Math.exp(-e.deltaY * .0015), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+$("#b3c").addEventListener("contextmenu", (e) => e.preventDefault());
+$("#b3c").addEventListener("pointerdown", (e) => { e.target.setPointerCapture(e.pointerId); b3touch.set(e.pointerId, [e.clientX, e.clientY]); if (b3touch.size === 1) b3drag = 0; });
+$("#b3c").addEventListener("pointermove", (e) => {
+  const was = b3touch.get(e.pointerId);
+  if (!was) {
+    const hit = b3hit(e), o = hit && b3.plots.find((x) => x.p.sku === hit.sku), f = hit?.flat && o.g.flats.find((x) => x.sku === hit.flat), r = e.target.getBoundingClientRect(), tip = $("#b3Tip");
+    if (hit?.sku !== b3.hover?.sku) { b3.hover = hit; b3go(); }
+    e.target.classList.toggle("over", !!hit); tip.hidden = !hit;
+    if (hit) { tip.textContent = f ? `Flat ${f.no} · ${f.bhk} BHK · ${PLOT_STATUS[flatStatus(o.p, f)]}` : `Plot ${o.p.no} · ${o.g ? `${o.g.floors} floors, ${o.g.flats.length} flats` : `${o.p.size} sq yd`} · ${PLOT_STATUS[o.p.status]}`; tip.style.left = `${e.clientX - r.left}px`; tip.style.top = `${e.clientY - r.top}px`; }
+    return;
+  }
+  const dx = e.clientX - was[0], dy = e.clientY - was[1], c = b3.cam;
+  b3drag += Math.abs(dx) + Math.abs(dy); $("#b3Tip").hidden = true;
+  if (b3touch.size === 2) {  // pinch
+    const other = [...b3touch].find(([id]) => id !== e.pointerId)[1], gap = (p) => Math.hypot(p[0] - other[0], p[1] - other[1]) || 1;
+    b3zoom(gap([e.clientX, e.clientY]) / gap(was));
+  } else if (b3drag > 4) {
+    if (e.shiftKey || e.buttons === 2) { const a = -dx / c.k, d = -dy / c.k / Math.sin(c.pitch); b3move({ x: c.x + a * Math.cos(c.yaw) + d * Math.sin(c.yaw), z: c.z - a * Math.sin(c.yaw) + d * Math.cos(c.yaw) }); }
+    else b3move({ yaw: c.yaw + dx * .006, pitch: Math.min(1.25, Math.max(.3, c.pitch + dy * .005)) });
+  }
+  b3touch.set(e.pointerId, [e.clientX, e.clientY]);
+});
+for (const end of ["pointerup", "pointercancel"]) $("#b3c").addEventListener(end, (e) => {
+  b3touch.delete(e.pointerId);
+  if (end === "pointercancel" || b3drag > 4) return;
+  const hit = b3hit(e);
+  if (hit) { $("#b3Tip").hidden = true; bpPick(hit.sku, hit.floor, hit.flat); }
+});
+$("#b3c").addEventListener("pointerleave", () => { $("#b3Tip").hidden = true; if (b3.hover) { b3.hover = null; b3go(); } });
+$("#b3Home").onclick = () => bpPick(null);
+$("#b3Setup").onclick = () => { $("#bdVenture").innerHTML = `<option>${esc(state.bp.venture)}</option>`; openPage("settings"); setTimeout(() => $("#bdForm").scrollIntoView({ block: "start" }), 900); };  // after Settings has loaded its cards
+$(".b3-btns").addEventListener("click", (e) => { const b = e.target.closest("[data-zoom]"); if (b) b3zoom(Number(b.dataset.zoom)); });
+new ResizeObserver(b3size).observe($("#b3"));
+function bpPick(sku, floor = null, flat = null) { Object.assign(state.bp, { sku, floor, flat }); renderBlueprint(); }
+$("#bpDetail").addEventListener("click", (e) => {
+  const l = e.target.closest("[data-floor]"), f = e.target.closest("[data-flat]"), { sku, floor } = state.bp;
+  if (l) bpPick(sku, Number(l.dataset.floor) === floor ? null : Number(l.dataset.floor));
+  if (f) bpPick(sku, floor, f.dataset.flat);
+});
+$("#bpView").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) { state.bp.view = b.dataset.view; store.set("sc_bpview", state.bp.view); renderBlueprint(); } });
 function renderBlueprint() {
   const d = state.bp.data, v = d.ventures.find((x) => x.name === state.bp.venture) || d.ventures[0];
   if (!v) return;
   state.bp.venture = v.name;
   $("#bpStats").innerHTML = statTile("Total plots", v.plots.length, esc(v.location || v.name))
     + statTile("Available", v.available, "ready to sell", "available") + statTile("Booked", v.booked, "quote sent, waiting", "booked")
-    + statTile("Sold", v.sold, `worth ${moneyShort(v.sold_value)}`);
-  const rows = [], sizes = [10, 10, 5]; // two blocks of ten, then the last five, with a road between them
-  for (let i = 0, n = 0; n < sizes.length && i < v.plots.length; n++) { rows.push(v.plots.slice(i, i + sizes[n])); i += sizes[n]; }
+    + statTile("Sold", v.sold, `worth ${moneyShort(v.sold_value)}`)
+    + (v.flats.available + v.flats.booked + v.flats.sold ? statTile("Flats free", v.flats.available, `${v.flats.booked} booked · ${v.flats.sold} sold`, "available") : "");
+  const flatMap = state.bp.view === "2d";
+  $("#b3").hidden = flatMap; $("#bpMap").hidden = !flatMap;
+  $$("#bpView button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.view === "2d") === flatMap)));
+  if (!flatMap) {
+    if (b3.v !== v) { if (b3.v?.name !== v.name) { b3.cam = null; b3.rise = b3still() ? 1 : 0; } b3.v = v; b3build(v); }  // the opening plays once per venture
+    $("#b3Empty").hidden = v.plots.some((p) => p.building);
+    b3.r ? b3aim() : b3size();
+  }
+  const rows = []; // blocks of ten with a road between them
+  for (let i = 0; i < v.plots.length; i += 10) rows.push(v.plots.slice(i, i + 10));
   const cell = (p) => `<button type="button" class="plot ${p.status}" data-sku="${p.sku}" aria-pressed="${p.sku === state.bp.sku}" title="Plot ${p.no}: ${PLOT_STATUS[p.status]}">
-    ${p.corner ? '<i class="corner" title="Corner plot"></i>' : ""}<b>${p.no}</b><span>${p.size} yd</span></button>`;
+    ${p.corner ? '<i class="corner" title="Corner plot"></i>' : ""}<b>${p.no}</b><span>${p.building ? `${p.building.floors} floors` : `${p.size} yd`}</span></button>`;
   const block = (ps) => { const r = []; for (let i = 0; i < ps.length; i += 5) r.push(`<div class="bp-row">${ps.slice(i, i + 5).map(cell).join("")}</div>`); return r.join(""); };
   $("#bpMap").innerHTML = `<div class="bp-title"><div><b>${esc(v.name)}</b><span class="small muted">${esc(v.location || "")} · ${v.plots.length} plots</span></div><div class="bp-north" title="North">N↑</div></div>
     <div class="bp-rows">${rows.map((ps, i) => (i ? `<div class="bp-road">40 ft road</div>` : "") + block(ps)).join("")}</div>`;
@@ -2252,8 +2547,8 @@ loaders.blueprint = async () => {
   $("#bpVenture").innerHTML = state.bp.data.ventures.map((v) => `<option ${v.name === state.bp.venture ? "selected" : ""}>${esc(v.name)}</option>`).join("");
   renderBlueprint();
 };
-$("#bpVenture").onchange = (e) => { state.bp.venture = e.target.value; state.bp.sku = null; renderBlueprint(); };
-$("#bpMap").addEventListener("click", (e) => { const b = e.target.closest("[data-sku]"); if (b) { state.bp.sku = b.dataset.sku; renderBlueprint(); } });
+$("#bpVenture").onchange = (e) => { state.bp.venture = e.target.value; bpPick(null); };
+$("#bpMap").addEventListener("click", (e) => { const b = e.target.closest("[data-sku]"); if (b) bpPick(b.dataset.sku); });
 
 const scoreBar = (n) => n == null ? '<span class="muted">–</span>' : `<span class="score"><span class="num">${n}</span><span class="track"><i style="width:${n}%"></i></span></span>`;
 const leadRows = (list) => list.length ? `<table><thead><tr><th>Lead</th><th>Stage</th><th class="r">Lead score</th><th>Plots bought</th><th class="r">Cost</th><th class="r">Paid</th><th class="r">Pending</th></tr></thead><tbody>
@@ -2955,6 +3250,89 @@ loaders.settings = async () => {
   const [c, pb, ai] = await Promise.all([api("/v1/channels"), api("/v1/playbook"), api("/v1/ai"), loadTeam()]);
   renderChannels(c); renderAi(ai);
   $("#pbText").value = JSON.stringify(pb, null, 2);
+  if (!$("#bdForm").hidden && state.user?.role === "admin") await loadBuildings();
+};
+
+// Community & buildings (real estate): the same building on one or many plots
+const bd = { ventures: [], picked: new Set(), ex: [] };
+const bdNum = (id) => Number($(id).value) || 0;
+const bdVenture = () => bd.ventures.find((v) => v.name === $("#bdVenture").value);
+async function loadBuildings() {
+  const keep = $("#bdVenture").value;
+  bd.ventures = (await api("/v1/realestate/plots")).ventures;
+  $("#bdVenture").innerHTML = bd.ventures.map((v) => `<option ${v.name === keep ? "selected" : ""}>${esc(v.name)}</option>`).join("");
+  bdPlots(); bdEx();
+}
+function bdPlots() {
+  $("#bdPlots").innerHTML = (bdVenture()?.plots || []).map((p) => `<button type="button" class="${p.status}" data-bdplot="${esc(p.sku)}" aria-pressed="${bd.picked.has(p.sku)}" ${p.buyer ? "disabled" : ""}
+    title="${p.buyer ? `Already ${p.status}` : p.building ? "Has a building" : "Land"}">${p.no ?? esc(p.sku)}${p.building ? ` · ${p.building.floors} floors` : ""}</button>`).join("");
+  bdSum();
+}
+function bdConfig() {
+  return { floors: bdNum("#bdFloors"), bhk2: bdNum("#bd2"), bhk3: bdNum("#bd3"), lifts: bdNum("#bdLifts"), parking_per_flat: bdNum("#bdPark"), whole_price: bdNum("#bdWhole") || null,
+    exceptions: Object.fromEntries(bd.ex.map((e) => [e.n, { use: e.use, bhk2: e.bhk2, bhk3: e.bhk3 }])),
+    types: { 2: { area: bdNum("#bdA2"), price: bdNum("#bdP2") }, 3: { area: bdNum("#bdA3"), price: bdNum("#bdP3") } } };
+}
+function bdFill(c) {  // a plot that has a building: start from it
+  Object.entries({ "#bdFloors": c.floors, "#bd2": c.bhk2, "#bd3": c.bhk3, "#bdPer": c.bhk2 + c.bhk3, "#bdLifts": c.lifts, "#bdPark": c.parking_per_flat, "#bdWhole": c.whole_price || "",
+    "#bdA2": c.types[2].area || "", "#bdP2": c.types[2].price || "", "#bdA3": c.types[3].area || "", "#bdP3": c.types[3].price || "" }).forEach(([id, v]) => ($(id).value = v));
+  bd.ex = Object.entries(c.exceptions).map(([n, e]) => ({ n: Number(n), use: e.use, bhk2: e.bhk2 || 0, bhk3: e.bhk3 || 0 }));
+  bdEx();
+}
+const floorName = (n) => (n ? `Floor ${n}` : "Ground floor");
+function bdEx() {
+  const floors = [...Array(Math.min(40, Math.max(1, bdNum("#bdFloors")))).keys()];
+  bd.ex = bd.ex.filter((e) => e.n < floors.length);
+  $("#bdEx").innerHTML = bd.ex.map((e, i) => `<div class="bd-ex" data-ex="${i}"><select data-f="n" aria-label="Which floor">${floors.filter((n) => n === e.n || !bd.ex.some((x) => x.n === n)).map((n) => `<option value="${n}" ${n === e.n ? "selected" : ""}>${floorName(n)}</option>`).join("")}</select>
+    <select data-f="use" aria-label="Used for">${[["flats", "Flats"], ["parking", "Parking"], ["shops", "Shops"]].map(([k, l]) => `<option value="${k}" ${k === e.use ? "selected" : ""}>${l}</option>`).join("")}</select>
+    ${e.use === "flats" ? `<input type="number" min="0" max="12" data-f="bhk2" value="${e.bhk2}" aria-label="2 BHK on this floor"> 2 BHK <input type="number" min="0" max="12" data-f="bhk3" value="${e.bhk3}" aria-label="3 BHK on this floor"> 3 BHK` : ""}
+    <button class="btn sm ghost" type="button" data-exdel>Remove</button></div>`).join("") || `<div class="small muted" style="margin-top:6px">Every floor is the same.</div>`;
+  $("#bdAddEx").disabled = bd.ex.length >= floors.length;
+  bdSum();
+}
+function bdSum() {
+  const c = bdConfig(), plots = (bdVenture()?.plots || []).filter((p) => bd.picked.has(p.sku));
+  const mixes = [...Array(Math.min(40, c.floors)).keys()].map((n) => c.exceptions[n] ? (c.exceptions[n].use === "flats" ? c.exceptions[n] : { bhk2: 0, bhk3: 0 }) : c);
+  const flats = mixes.reduce((a, m) => a + m.bhk2 + m.bhk3, 0), built = Math.max(0, ...mixes.map((m) => m.bhk2 * c.types[2].area + m.bhk3 * c.types[3].area));
+  const small = plots.filter((p) => p.size && built > p.size * 9);  // 1 sq yd = 9 sq ft
+  $("#bdSum").innerHTML = `<b>${plots.length}</b> plot${plots.length === 1 ? "" : "s"} chosen · <b>${flats}</b> flats in each building`
+    + (small.length ? `<div style="color:var(--human);margin-top:4px">One floor is ${built.toLocaleString("en-IN")} sq ft, more than the land of plot ${small.map((p) => p.no).join(", ")}. Check the areas.</div>` : "");
+  $("#bdSave").disabled = !plots.length;
+  $("#bdRemove").hidden = !(plots.length === 1 && plots[0].building);
+}
+$("#bdVenture").onchange = () => { bd.picked.clear(); bdPlots(); };
+$("#bdAll").onclick = () => { (bdVenture()?.plots || []).forEach((p) => p.status === "available" && !p.building && bd.picked.add(p.sku)); bdPlots(); };
+$("#bdPlots").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-bdplot]"); if (!b) return;
+  const k = b.dataset.bdplot;
+  if (!bd.picked.delete(k)) bd.picked.add(k);
+  const p = bdVenture().plots.find((x) => x.sku === k);
+  if (bd.picked.size === 1 && bd.picked.has(k) && p.building) bdFill(p.building);
+  bdPlots();
+});
+$("#bdForm").addEventListener("input", (e) => {
+  const row = e.target.closest("[data-ex]"), id = e.target.id;
+  if (row) { const x = bd.ex[row.dataset.ex], f = e.target.dataset.f; x[f] = f === "use" ? e.target.value : Number(e.target.value) || 0; if (e.target.tagName === "SELECT") bdEx(); }
+  else if (id === "bd3") $("#bd2").value = Math.max(0, bdNum("#bdPer") - bdNum("#bd3"));     // the two kinds always add up to the flats per floor
+  else if (id === "bd2" || id === "bdPer") $("#bd3").value = Math.max(0, bdNum("#bdPer") - bdNum("#bd2"));
+  bdSum();
+});
+$("#bdFloors").addEventListener("change", bdEx);
+$("#bdAddEx").onclick = () => { const n = [...Array(40).keys()].find((x) => !bd.ex.some((e) => e.n === x)); bd.ex.push({ n, use: n ? "flats" : "parking", bhk2: bdNum("#bd2"), bhk3: bdNum("#bd3") }); bdEx(); };
+$("#bdEx").addEventListener("click", (e) => { if (e.target.closest("[data-exdel]")) { bd.ex.splice(e.target.closest("[data-ex]").dataset.ex, 1); bdEx(); } });
+$("#bdForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (bdNum("#bd2") + bdNum("#bd3") !== bdNum("#bdPer")) return toast("2 BHK and 3 BHK must add up to the flats per floor.", true);
+  busy($("#bdSave"), async () => {
+    const r = await api("/v1/realestate/buildings", { method: "PUT", body: { plots: [...bd.picked], config: bdConfig() } });
+    toast(`Saved: ${r.plots} building${r.plots === 1 ? "" : "s"}, ${r.flats} flats. Open Blueprint to see them.`);
+    bd.picked.clear(); await loadBuildings();
+  }).then(bdSum);
+});
+$("#bdRemove").onclick = () => {
+  const b = $("#bdRemove");
+  if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Click again to remove"; setTimeout(() => { b.dataset.armed = ""; b.textContent = "Remove building"; }, 4000); return; }
+  busy(b, async () => { await api(`/v1/realestate/buildings/${encodeURIComponent([...bd.picked][0])}`, { method: "DELETE" }); toast("Removed. The plot is land again."); bd.picked.clear(); await loadBuildings(); });
 };
 $("#waSave").onclick = (e) => busy(e.target, async () => {
   if (!$("#waPhoneId").value.trim()) return toast("Enter the phone number ID", true);

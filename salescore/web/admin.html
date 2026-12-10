@@ -233,6 +233,21 @@
   .acts { display: inline-flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
   .upw { display: flex; gap: 6px; margin-top: 6px; justify-content: flex-end; } .upw input { max-width: 240px; padding: 6px 9px; }
   .table-wrap { overflow-x: auto; }
+  /* editable pricing */
+  .money-in { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); }
+  .pin { width: 92px; padding: 6px 8px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .pin.sm { width: 74px; padding: 4px 6px; font-size: .82rem; }
+  .provs { display: flex; flex-wrap: wrap; gap: 6px 14px; } .prov { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; font-size: .8rem; color: var(--muted); }
+  .ptable td { vertical-align: middle; } .bad-row { background: var(--bad-soft); } .bad-row .pin[data-pp^="price"] { border-color: var(--bad); }
+  .fees { display: flex; gap: 10px 22px; flex-wrap: wrap; margin-top: 14px; } .fees.col { flex-direction: column; margin-top: 0; }
+  .fees label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: .86rem; color: var(--ink); font-weight: 500; flex-wrap: wrap; }
+  .savebar { position: sticky; bottom: 12px; z-index: 4; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; box-shadow: var(--shadow-pop); }
+  .savebar .sb-msg { flex: 1 1 260px; font-size: .84rem; } .savebar input { flex: 1 1 220px; max-width: 340px; }
+  .savebar.dirty { border-color: var(--human); }
+  .savebar:not(.dirty) { position: static; box-shadow: var(--shadow); }
+  .phist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .phist li { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); font-size: .86rem; } .phist li:first-child { border-top: 0; }
+
   [hidden] { display: none !important; }
   @media (max-width: 640px) { main { padding: 16px; } .top { padding: 10px 16px; } .top .who { display: none; } }
 
@@ -422,22 +437,105 @@ function ownRequests() {
         ${r.status === "pending" ? `<div class="acts" style="margin-top:8px"><button class="btn sm ghost" type="button" data-rq="${r.id}" data-d="dismiss">Dismiss</button><button class="btn sm human" type="button" data-rq="${r.id}" data-d="approve">Approve &amp; switch plan</button></div>`
           : pill(r.status === "approved" ? "Approved" : "Dismissed", r.status === "approved" ? "good" : "")}</div></div>`).join("") || `<div class="empty">${own.reqFilter === "pending" ? "No requests waiting." : "No plan requests yet."}</div>`}</div></div>`;
 }
+// Pricing: every price and cost is editable here. Margins update as you type; a price below its cost can't be saved.
+const UNIT_NAME = { ai: "AI message", wa_followup: "WhatsApp follow-up", wa_campaign: "WhatsApp campaign message", emails: "Email", call_minutes: "Call minute" };
+function pDraftReset() { own.pdraft = structuredClone(own.pricing.settings); own.pnote = ""; }
+function pCalc() {  // live numbers from the draft, the same formulas as the server
+  const p = own.pricing, d = own.pdraft, g = p.cost_gst, n = p.companies;
+  const unitCost = (k) => Object.values(d.cost[k]).reduce((s, c) => s + Number(c || 0), 0) * g;
+  const units = Object.fromEntries(Object.keys(d.price).map((k) => {
+    const cost = unitCost(k), price = Number(d.price[k] || 0);
+    return [k, { cost, price, margin: price ? (price - cost) / price * 100 : 0, below: price + 1e-9 < Math.round(cost * 1e4) / 1e4 }];
+  }));
+  const plans = Object.fromEntries(["starter", "growth"].map((k) => {
+    const u = p.presets_usage[k], cost = Number(d.server_monthly || 0) * g / n + Object.keys(d.price).reduce((s, x) => s + (u[x] || 0) * units[x].cost, 0);
+    const price = Number(d.plans[k] || 0);
+    return [k, { cost, price, profit: price - cost, margin: price ? (price - cost) / price * 100 : 0 }];
+  }));
+  const errors = [];
+  Object.entries(units).forEach(([k, u]) => { if (u.below) errors.push(`${UNIT_NAME[k]}: ₹${u.price} is below your cost ₹${u.cost.toFixed(2)}`); else if (!u.price && !p.at_cost.includes(k)) errors.push(`${UNIT_NAME[k]}: price must be above ₹0`); });
+  ["starter", "growth"].forEach((k) => { if (!(plans[k].price > 0)) errors.push(`${PLAN_NAME[k]}: price must be above ₹0`); });
+  const dirty = JSON.stringify(d) !== JSON.stringify(p.settings);
+  return { units, plans, errors, dirty };
+}
+const num0 = (v, step = "any", min = 0) => `type="number" inputmode="decimal" step="${step}" min="${min}" value="${esc(v)}"`;
 function ownPricing() {
-  const p = own.pricing, n = p.companies, names = { ai: "AI message", wa_followup: "WhatsApp follow-up", wa_campaign: "WhatsApp campaign message", emails: "Email", call_minutes: "Call minute" };
-  const plans = Object.entries(p.plans).map(([k, v]) => `<tr><td>${PLAN_NAME[k]}</td><td class="num">${inr(v.price)}</td><td class="num">${inr(v.cost)}</td><td class="num ${v.profit < 0 ? "neg" : ""}">${signed(v.profit)}</td><td class="num">${v.margin_pct}%</td>
-    <td class="num">${inr(p.yearly[k].profit)}</td></tr>`).join("");
-  const units = Object.entries(p.units).map(([k, v]) => `<tr><td>${names[k]}</td><td class="num">${inr(v.cost, 3)}</td><td class="num">${inr(v.price, 2)}</td><td class="num">${v.margin_pct}%</td>
-    <td class="small muted">${Object.entries(v.by_provider).map(([pr, c]) => `${esc(pr)} ${inr(c * p.cost_gst, 2)}`).join(" + ")}</td></tr>`).join("");
+  const p = own.pricing, n = p.companies;
+  if (!own.pdraft) pDraftReset();
+  const d = own.pdraft, g = p.cost_gst;
+  const planRows = ["starter", "growth"].map((k) => `<tr><td>${PLAN_NAME[k]}</td>
+      <td class="num"><span class="money-in">₹<input class="pin" data-pp="plans.${k}" ${num0(d.plans[k], 1)} aria-label="${PLAN_NAME[k]} monthly price"></span></td>
+      <td class="num" data-c="pc-${k}"></td><td class="num" data-c="pp-${k}"></td><td class="num" data-c="pm-${k}"></td><td class="num" data-c="py-${k}"></td></tr>`).join("");
+  const unitRows = Object.keys(d.price).map((k) => `<tr data-row="${k}"><td>${UNIT_NAME[k]}${p.at_cost.includes(k) ? `<div class="tiny muted">at cost</div>` : ""}</td>
+      <td class="num"><span class="money-in">₹<input class="pin" data-pp="price.${k}" ${num0(d.price[k])} aria-label="${UNIT_NAME[k]}: you charge"></span></td>
+      <td class="num" data-c="uc-${k}"></td><td class="num" data-c="um-${k}"></td>
+      <td><div class="provs">${Object.entries(d.cost[k]).map(([pr, c]) => `<label class="prov"><span>${esc(pr)}</span><span class="money-in">₹<input class="pin sm" data-pp="cost.${k}.${esc(pr)}" ${num0(c)} aria-label="${esc(pr)} cost before GST"></span></label>`).join("")}</div></td></tr>`).join("");
+  const hist = p.history.length ? p.history.map((h) => `<li><div><b>${parseTime(h.at).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</b> · ${esc(h.by || "")}${h.current ? ` ${pill("Live", "good")}` : ""}
+        ${h.note ? `<div class="small">“${esc(h.note)}”</div>` : ""}<div class="tiny muted">${h.changes.map(esc).join(" · ")}</div></div>
+        ${h.current ? "" : `<button class="btn sm ghost" type="button" data-prestore="${h.id}">Restore</button>`}</li>`).join("")
+    : `<li><span class="small muted">No changes yet: the prices are the original ones.</span></li>`;
   $("#ownBody").innerHTML = `<div class="panel"><div class="card-h"><h2>See margins at any size</h2><span>The server is shared by your paying customers</span></div>
       <div class="slider-row"><span class="small">Paying customers</span><input type="range" id="ownN" min="1" max="50" value="${n}" aria-label="Paying customers"><output id="ownNOut">${n} customer${n === 1 ? "" : "s"}</output></div></div>
     <div class="own-grid">
-      <div class="panel"><div class="card-h"><h2>Ready plans</h2><span>If a customer uses everything included</span></div><div class="table-wrap"><table class="otable"><thead><tr><th>Plan</th><th class="num">Price</th><th class="num">Your cost</th><th class="num">Profit</th><th class="num">Margin</th><th class="num">Profit / year</th></tr></thead><tbody>${plans}</tbody></table></div></div>
-      <div class="panel"><div class="card-h"><h2>Fixed costs</h2></div><ul class="plist">${p.fixed.map((f) => `<li>${esc(f.label)}<b>${inr(f.amount)}/month</b></li>`).join("")}
-        <li>Server share per customer<b>${inr(p.server_share_per_company * p.cost_gst)}</b></li><li>GST on your costs<b>${p.gst_registered ? "claimed back" : "+18% (not registered)"}</b></li></ul></div>
+      <div class="panel"><div class="card-h"><h2>Ready plans</h2><span>Customers see these prices at once after you save</span></div>
+        <div class="table-wrap"><table class="otable"><thead><tr><th>Plan</th><th class="num">Price / month</th><th class="num">Your cost</th><th class="num">Profit</th><th class="num">Margin</th><th class="num">Profit / year</th></tr></thead><tbody>${planRows}</tbody></table></div>
+        <div class="fees"><label>Custom plan platform fee <span class="money-in">₹<input class="pin" data-pp="platform_fee" ${num0(d.platform_fee, 1)}></span><span class="tiny muted">/month</span></label>
+          <label>Extra login <span class="money-in">₹<input class="pin" data-pp="extra_login" ${num0(d.extra_login, 1)}></span><span class="tiny muted">/month each</span></label></div>
+        <p class="tiny muted" style="margin:8px 0 0">Plan cost assumes the customer uses everything included.</p></div>
+      <div class="panel"><div class="card-h"><h2>Fixed costs</h2><span>${p.gst_registered ? "GST claimed back" : "+18% GST added (not registered)"}</span></div>
+        <div class="fees col"><label>Server per month <span class="money-in">₹<input class="pin" data-pp="server_monthly" ${num0(d.server_monthly, 1)}></span><span class="tiny muted" data-c="srv"></span></label>
+          <label>Exotel account per month <span class="money-in">₹<input class="pin" data-pp="exotel_monthly" ${num0(d.exotel_monthly, 1)}></span><span class="tiny muted">only once you sell calls</span></label></div></div>
     </div>
-    <div class="panel"><div class="card-h"><h2>Per unit (Custom plan and add-ons)</h2><span>Your cost includes GST when you're not registered</span></div><div class="table-wrap"><table class="otable"><thead><tr><th>Unit</th><th class="num">Your cost</th><th class="num">You charge</th><th class="num">Margin</th><th>Where the cost goes</th></tr></thead><tbody>${units}</tbody></table></div>
-      <p class="tiny muted" style="margin:10px 0 0">To change a price, edit <code>salescore/services/pricing.py</code>, run the tests (they block prices below cost) and deploy. ${esc(p.ai_note)}</p></div>`;
+    <div class="panel"><div class="card-h"><h2>Per unit (Custom plan and add-ons)</h2><span>Edit what you charge, and what each provider charges you (before GST)</span></div>
+      <div class="table-wrap"><table class="otable ptable"><thead><tr><th>Unit</th><th class="num">You charge</th><th class="num">Your cost</th><th class="num">Margin</th><th>Your cost per provider (before GST)</th></tr></thead><tbody>${unitRows}</tbody></table></div>
+      <p class="tiny muted" style="margin:10px 0 0">${esc(p.ai_note)}</p></div>
+    <div class="panel savebar" id="pSave"><div class="sb-msg" id="pMsg"></div>
+      <input type="text" id="pNote" placeholder="What changed? (optional, shown in history)" maxlength="200" value="${esc(own.pnote || "")}" aria-label="Note for this change">
+      <button class="btn ghost" type="button" id="pUndo">Undo changes</button><button class="btn human" type="button" id="pSaveBtn">Save prices</button></div>
+    <div class="panel"><div class="card-h"><h2>Change history</h2><button class="btn sm ghost" type="button" data-prestore="0">Restore original prices</button></div><ul class="phist">${hist}</ul></div>`;
+  pRefresh();
 }
+function pRefresh() {  // only the numbers change, so the field you're typing in keeps focus
+  const p = own.pricing, c = pCalc(), set = (k, v, cls = "") => { const el = $(`[data-c="${k}"]`); if (el) { el.textContent = v; el.className = `num ${cls}`; } };
+  Object.entries(c.units).forEach(([k, u]) => {
+    set(`uc-${k}`, inr(u.cost, 3)); set(`um-${k}`, u.price ? `${u.margin.toFixed(1)}%` : "–", u.below ? "neg" : "");
+    $(`[data-row="${k}"]`)?.classList.toggle("bad-row", u.below);
+  });
+  Object.entries(c.plans).forEach(([k, v]) => {
+    set(`pc-${k}`, inr(v.cost)); set(`pp-${k}`, signed(v.profit), v.profit < 0 ? "neg" : ""); set(`pm-${k}`, `${v.margin.toFixed(1)}%`); set(`py-${k}`, inr(v.profit * 12), v.profit < 0 ? "neg" : "");
+  });
+  const srv = $('[data-c="srv"]'); if (srv) srv.textContent = `${inr(Number(own.pdraft.server_monthly || 0) * p.cost_gst)} with GST · ${inr(Number(own.pdraft.server_monthly || 0) * p.cost_gst / p.companies)} per customer`;
+  $("#pSave").classList.toggle("dirty", c.dirty);
+  $("#pMsg").innerHTML = c.errors.length ? `<span class="neg">${c.errors.map(esc).join(" · ")}</span>`
+    : c.dirty ? `<span>Unsaved changes. Customers still see the old prices.</span>` : `<span class="muted">All prices are live.</span>`;
+  $("#pSaveBtn").disabled = !c.dirty || !!c.errors.length; $("#pUndo").disabled = !c.dirty;
+}
+$("#ownBody").addEventListener("input", (e) => {
+  const f = e.target.closest("[data-pp]");
+  if (f) {
+    const path = f.dataset.pp.split("."), last = path.pop();
+    let o = own.pdraft; path.forEach((k) => (o = o[k]));
+    o[last] = f.value === "" ? "" : Number(f.value);
+    pRefresh();
+  }
+  if (e.target.id === "pNote") own.pnote = e.target.value;
+});
+$("#ownBody").addEventListener("click", (e) => {
+  if (e.target.closest("#pUndo")) { pDraftReset(); ownRender(); return; }
+  const save = e.target.closest("#pSaveBtn"), rs = e.target.closest("[data-prestore]");
+  if (save) busy(save, async () => {
+    const r = await api("/v1/owner/pricing", { method: "PUT", body: { settings: own.pdraft, note: own.pnote || "" } });
+    own.pricing = { ...r.view, companies: own.pricing.companies }; pDraftReset(); own.ov = own.cust = null; await ownLoad(); ownRender();
+    toast(r.warnings.length ? `Saved. Note: ${r.warnings.join("; ")}` : "Saved. Customers see the new prices now.");
+  });
+  if (rs) {
+    if (rs.dataset.armed !== "1") { rs.dataset.armed = "1"; const t0 = rs.textContent; rs.textContent = "Click again to restore"; setTimeout(() => { rs.dataset.armed = ""; rs.textContent = t0; }, 4000); return; }
+    busy(rs, async () => {
+      const r = await api(`/v1/owner/pricing/restore/${rs.dataset.prestore}`, { method: "POST" });
+      own.pricing = { ...r.view, companies: own.pricing.companies }; pDraftReset(); own.ov = own.cust = null; await ownLoad(); ownRender(); toast("Restored. Those prices are live again.");
+    });
+  }
+});
 function ownSystem() {
   const s = own.sys, m = s.memory, d = s.database, pct = (a, b) => (a != null && b ? Math.round(a / b * 100) : null);
   const tile = (title, v, sub, used) => `<div class="panel sys-tile ${used >= 90 ? "bad" : used >= 75 ? "warn" : ""}"><span class="small muted">${title}</span><span class="v">${v}</span>
@@ -490,7 +588,7 @@ async function ownOpen(id) {
 }
 $("#ownDlg").addEventListener("click", (e) => { if (e.target.closest("[data-close]")) $("#ownDlg").close(); });
 $("#ownTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-otab]"); if (b) ownGo(b.dataset.otab); });
-$("#ownRefresh").onclick = () => busy($("#ownRefresh"), async () => { own.pricing = own.sys = own.users = null; await ownLoad(true); ownRender(); toast("Up to date."); });
+$("#ownRefresh").onclick = () => busy($("#ownRefresh"), async () => { own.pricing = own.sys = own.users = own.pdraft = null; await ownLoad(true); ownRender(); toast("Up to date."); });
 $("#ownBody").addEventListener("click", (e) => {
   const go = e.target.closest("[data-ogo]"), att = e.target.closest("[data-att]"), row = e.target.closest("[data-cust]"), open = e.target.closest("[data-cust-open]");
   const sort = e.target.closest("[data-osort]"), chip = e.target.closest("[data-oplan]"), rq = e.target.closest("[data-rq]"), rf = e.target.closest("[data-orf]");

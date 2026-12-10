@@ -2,11 +2,16 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from ..services import admin_auth, owner
+from ..services import admin_auth, owner, pricing
 from ..core.models import User
 from .deps import db, owner_only, signed_in, transaction
 
-router = APIRouter(prefix="/v1/owner", dependencies=[Depends(owner_only)])
+def _live_prices(s=Depends(db)) -> None:
+    """Every admin call sees the newest saved prices (another server process may have saved them)."""
+    pricing.sync(s)
+
+
+router = APIRouter(prefix="/v1/owner", dependencies=[Depends(owner_only), Depends(_live_prices)])
 auth_router = APIRouter(prefix="/v1/admin-auth")
 
 
@@ -107,8 +112,37 @@ def decide(rid: int, decision: str, s=Depends(db)):
 
 
 @router.get("/pricing")
-def pricing_view(companies: int | None = None):
-    return owner.pricing_view(companies)
+def pricing_view(companies: int | None = None, s=Depends(db)):
+    return owner.pricing_view(s, companies)
+
+
+class PricingSave(BaseModel):
+    settings: dict
+    note: str = ""
+
+
+def _who(request: Request, user: User | None) -> str:
+    return admin_auth.username() if admin_auth.valid(request.cookies.get(admin_auth.COOKIE)) else (user.email if user else "admin key")
+
+
+@router.put("/pricing")
+def save_pricing(body: PricingSave, request: Request, user: User | None = Depends(signed_in), s=Depends(db)):
+    """Save new prices and costs. Refused (422) when any price would be below its cost."""
+    with transaction(s):
+        r = pricing.save(s, body.settings, _who(request, user), body.note)
+    return {**r, "view": owner.pricing_view(s, None)}
+
+
+@router.post("/pricing/restore/{version_id}")
+def restore_pricing(version_id: int, request: Request, user: User | None = Depends(signed_in), s=Depends(db)):
+    """Bring back an older version (0 = the original defaults) by saving it again as the newest."""
+    from ..core.models import PricingVersion
+    data = pricing.DEFAULTS if version_id == 0 else (s.get(PricingVersion, version_id).data if s.get(PricingVersion, version_id) else None)
+    if data is None:
+        raise HTTPException(404, "version not found")
+    with transaction(s):
+        r = pricing.save(s, data, _who(request, user), f"restored {'the original prices' if version_id == 0 else f'version {version_id}'}")
+    return {**r, "view": owner.pricing_view(s, None)}
 
 
 @router.get("/system")

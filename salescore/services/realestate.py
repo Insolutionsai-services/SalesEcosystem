@@ -4,8 +4,9 @@ from collections import defaultdict
 
 from sqlalchemy import select
 
-from ..core.models import Client, Contact, Item, Quote, Tenant
+from ..core.models import Building, Client, Contact, Item, Quote, Tenant
 from ..core.playbook import setting
+from . import buildings
 from .quotes import PAID_SLACK
 
 
@@ -32,20 +33,47 @@ def _who(q: Quote, c: Contact) -> dict:
             "source": "Client" if client else "Our lead", "client": client or None}
 
 
+def _building(b: Building, flats: list[Item], state) -> dict:
+    """The building on a plot for the blueprint: how it is made up, and every flat with its status, parking and buyer."""
+    c, rows = b.config, []
+    for f in flats:
+        status, who = state(f.sku)
+        rows.append({"sku": f.sku, "no": f.attrs["flat_no"], "floor": f.attrs["floor"], "bhk": f.attrs["bhk"], "area": f.attrs["area_sqft"],
+                     "price": f.price, "parking": buildings.slots(f), "parking_at": f.attrs.get("parking_at"), "status": status, "buyer": who})
+    return {**c, "land_price": b.land_price, "levels": [{"n": n, "name": buildings.floor_name(n), **buildings.floor_mix(c, n)} for n in range(c["floors"])],
+            "parking_at": buildings.parking_place(c), "flats": rows}
+
+
 def plots(s, tenant: Tenant) -> dict:
+    """Every venture with its plots. A plot is available, booked or sold; "partial" = its building is selling flat by flat."""
     sold, booked = _sales(s, tenant.id)
+    built, flats = buildings.all_of(s, tenant.id), buildings.flats_of(s, tenant.id)
+
+    def state(sku: str) -> tuple[str, dict | None]:
+        status = "sold" if sku in sold else "booked" if sku in booked else "available"
+        return status, _who(*(sold.get(sku) or booked[sku])) if status != "available" else None
+
     ventures: dict[str, dict] = {}
     for item in s.scalars(select(Item).where(Item.tenant_id == tenant.id).order_by(Item.id)):
+        if buildings.is_flat(item):
+            continue  # listed under its plot
         a = item.attrs
         num = lambda k: int(float(a[k])) if a.get(k) else None  # noqa: E731  -- CSV attributes arrive as text
-        status = "sold" if item.sku in sold else "booked" if item.sku in booked else "available"
-        who = _who(*(sold.get(item.sku) or booked[item.sku])) if status != "available" else None
+        status, who = state(item.sku)
+        building = _building(built[item.sku], flats.get(item.sku, []), state) if item.sku in built else None
+        if building and status == "available" and any(f["status"] != "available" for f in building["flats"]):
+            status = "sold" if all(f["status"] == "sold" for f in building["flats"]) else "partial"
         v = ventures.setdefault(a.get("venture") or "Other", {"name": a.get("venture") or "Other", "location": a.get("location"),
-                                                             "plots": [], "available": 0, "booked": 0, "sold": 0, "sold_value": 0.0})
+                                                             "plots": [], "available": 0, "booked": 0, "sold": 0, "partial": 0, "sold_value": 0.0,
+                                                             "flats": {"available": 0, "booked": 0, "sold": 0}})
         v[status] += 1
-        v["sold_value"] += item.price if status == "sold" else 0
+        if building:
+            for f in building["flats"]:
+                v["flats"][status if who else f["status"]] += 1  # sold whole: every flat went with it
+                v["sold_value"] += f["price"] if f["status"] == "sold" else 0
+        v["sold_value"] += item.price if item.sku in sold else 0
         v["plots"].append({"sku": item.sku, "no": num("plot_no"), "size": num("size_sqyd"), "facing": a.get("facing"),
-                           "road": num("road_ft"), "corner": bool(a.get("corner")), "price": item.price, "status": status, "buyer": who})
+                           "road": num("road_ft"), "corner": bool(a.get("corner")), "price": item.price, "status": status, "buyer": who, "building": building})
     for v in ventures.values():
         v["sold_value"] = round(v["sold_value"], 2)
         v["plots"].sort(key=lambda p: p["no"] or 0)

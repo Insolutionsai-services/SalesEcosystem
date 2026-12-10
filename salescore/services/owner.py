@@ -331,12 +331,15 @@ def system(s) -> dict:
             "capacity": {"companies": companies, "comfortable": 25, "machine": "e2-medium"}}
 
 
-def pricing_view(companies: int | None) -> dict:
+def pricing_view(s, companies: int | None) -> dict:
     sheet = pricing.cost_sheet(companies)
     return {**sheet, "catalog": pricing.catalog(), "cost_gst": pricing.COST_GST, "gst_registered": config.GST_REGISTERED,
             "rates": {k: {p: round(c, 4) for p, c in v.items()} for k, v in pricing.COST.items()},
             "fixed": [{"label": "Server (e2-medium)", "amount": round(pricing.SERVER_MONTHLY * pricing.COST_GST)},
                       {"label": "Exotel account (only once you sell calls)", "amount": round(pricing.EXOTEL_MONTHLY * pricing.COST_GST)}],
             # sent only to the owner: the customer page never names the vendors behind the app
+            "settings": pricing.snapshot(), "defaults": pricing.DEFAULTS, "history": pricing.history(s),
+            "presets_usage": {k: pricing.PRESETS[k]["usage"] for k in ("starter", "growth")}, "paying_companies": pricing.PAYING_COMPANIES,
+            "labels": {k: u["label"] for k, u in pricing.USAGE.items()}, "at_cost": sorted(pricing.AT_COST),
             "ai_note": f"AI cost assumes {pricing.TOKENS_IN:,} input + {pricing.TOKENS_OUT:,} output tokens per message on Gemini 3.1 Flash-Lite "
                        f"(${pricing.GEMINI_IN} / ${pricing.GEMINI_OUT} per million), ₹{pricing.USD_INR:g} per $."}

@@ -222,3 +222,118 @@ def current(tenant) -> dict:
 
 def stamp(q: dict, by: str) -> dict:
     return {**q, "requested_by": by, "requested_at": now().isoformat(timespec="minutes")}
+
+
+# ---------- editable from the admin dashboard ----------
+# Every value below can be changed at /admin → Pricing. Each save is a new row in pricing_versions (who, when, why);
+# the newest row is applied on top of the defaults in this file. Restoring an old version saves it again as the newest.
+def snapshot() -> dict:
+    """The editable numbers as they are now. Costs are before GST (what the provider's price list says)."""
+    return {"price": {k: PRICE[k] for k in COST}, "plans": {k: PRESETS[k]["price"] for k in ("starter", "growth")},
+            "platform_fee": PLATFORM_FEE, "extra_login": EXTRA_LOGIN,
+            "cost": {k: {p: round(c, 4) for p, c in v.items()} for k, v in COST.items()},
+            "server_monthly": SERVER_MONTHLY, "exotel_monthly": EXOTEL_MONTHLY}
+
+
+DEFAULTS = snapshot()
+_applied: int | None = -1     # id of the version currently applied in this process (-1: not checked yet; None: defaults)
+
+
+def validate(v: dict) -> tuple[list[str], list[str]]:
+    """(errors that block saving, warnings to show). Prices may never go below what the providers charge us."""
+    errors, warnings = [], []
+    try:
+        for k in COST:
+            for p in v["cost"][k]:
+                if float(v["cost"][k][p]) < 0:
+                    errors.append(f"{p} cost can't be negative")
+            cost = sum(float(c) for c in v["cost"][k].values()) * COST_GST
+            price = float(v["price"][k])
+            if price <= 0 and k not in AT_COST:
+                errors.append(f"{USAGE[k]['label']}: price must be above ₹0")
+            elif price + 1e-9 < round(cost, 4):
+                errors.append(f"{USAGE[k]['label']}: ₹{price:g} is below your cost ₹{cost:.2f}")
+            elif k not in AT_COST and price < cost * 1.15:
+                warnings.append(f"{USAGE[k]['label']}: margin under 15%")
+        for k in ("starter", "growth"):
+            if int(v["plans"][k]) <= 0:
+                errors.append(f"{PRESETS[k]['label']} price must be above ₹0")
+        if int(v["plans"]["starter"]) >= int(v["plans"]["growth"]):
+            warnings.append("Starter costs as much as Growth or more")
+        for k in ("platform_fee", "extra_login", "server_monthly", "exotel_monthly"):
+            if int(v[k]) < 0:
+                errors.append(f"{k.replace('_', ' ')} can't be negative")
+    except (KeyError, TypeError, ValueError):
+        errors.append("every field needs a number")
+    return errors, warnings
+
+
+def apply(v: dict) -> None:
+    """Make these numbers the live ones in this process."""
+    global PLATFORM_FEE, EXTRA_LOGIN, SERVER_MONTHLY, EXOTEL_MONTHLY, HOSTING
+    for k in COST:
+        COST[k] = {p: float(c) for p, c in v["cost"][k].items()}
+        PRICE[k] = float(v["price"][k])
+    for k in ("starter", "growth"):
+        PRESETS[k]["price"] = int(v["plans"][k])
+    PLATFORM_FEE, EXTRA_LOGIN = int(v["platform_fee"]), int(v["extra_login"])
+    SERVER_MONTHLY, EXOTEL_MONTHLY = int(v["server_monthly"]), int(v["exotel_monthly"])
+    HOSTING = SERVER_MONTHLY / PAYING_COMPANIES
+
+
+def sync(s) -> None:
+    """Apply the newest saved version if another process (or another request) saved one since we last looked."""
+    global _applied
+    from sqlalchemy import select
+    from ..core.models import PricingVersion
+    row = s.scalars(select(PricingVersion).order_by(PricingVersion.id.desc()).limit(1)).first()
+    rid = row.id if row else None
+    if rid != _applied:
+        apply(row.data if row else DEFAULTS)
+        _applied = rid
+
+
+def save(s, v: dict, by: str, note: str = "") -> dict:
+    """Validate and store a new version; raises ValueError listing what's wrong."""
+    from ..core.models import PricingVersion
+    clean = {"price": {k: float(v["price"][k]) for k in COST}, "plans": {k: int(v["plans"][k]) for k in ("starter", "growth")},
+             "platform_fee": int(v["platform_fee"]), "extra_login": int(v["extra_login"]),
+             "cost": {k: {p: float(c) for p, c in v["cost"][k].items() if p in COST[k] or p in DEFAULTS["cost"][k]} for k in COST},
+             "server_monthly": int(v["server_monthly"]), "exotel_monthly": int(v["exotel_monthly"])}
+    errors, warnings = validate(clean)
+    if errors:
+        raise ValueError("; ".join(errors))
+    row = PricingVersion(data=clean, note=(note or "").strip()[:200] or None, created_by=by)
+    s.add(row); s.flush()
+    sync(s)
+    return {"id": row.id, "warnings": warnings}
+
+
+def history(s, limit: int = 20) -> list[dict]:
+    from sqlalchemy import select
+    from ..core.models import PricingVersion
+    rows = s.scalars(select(PricingVersion).order_by(PricingVersion.id.desc()).limit(limit)).all()
+    out = []
+    for i, r in enumerate(rows):
+        before = rows[i + 1].data if i + 1 < len(rows) else DEFAULTS
+        out.append({"id": r.id, "at": r.created_at.isoformat(timespec="minutes"), "by": r.created_by, "note": r.note,
+                    "changes": _diff(before, r.data), "current": i == 0})
+    return out
+
+
+def _diff(a: dict, b: dict) -> list[str]:
+    names = {k: u["label"] for k, u in USAGE.items()}
+    out = []
+    for k in COST:
+        if float(a["price"][k]) != float(b["price"][k]):
+            out.append(f"{names[k]} price ₹{a['price'][k]:g} → ₹{b['price'][k]:g}")
+        for p in b["cost"][k]:
+            if float(a["cost"][k].get(p, 0)) != float(b["cost"][k][p]):
+                out.append(f"{p} cost ₹{float(a['cost'][k].get(p, 0)):g} → ₹{float(b['cost'][k][p]):g}")
+    for k in ("starter", "growth"):
+        if int(a["plans"][k]) != int(b["plans"][k]):
+            out.append(f"{PRESETS[k]['label']} ₹{int(a['plans'][k]):,} → ₹{int(b['plans'][k]):,}")
+    for k, label in (("platform_fee", "Platform fee"), ("extra_login", "Extra login"), ("server_monthly", "Server"), ("exotel_monthly", "Exotel")):
+        if int(a[k]) != int(b[k]):
+            out.append(f"{label} ₹{int(a[k]):,} → ₹{int(b[k]):,}")
+    return out or ["no changes"]
