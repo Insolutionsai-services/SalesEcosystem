@@ -54,6 +54,9 @@ def add_item(s, tenant: Tenant, sku: str, name: str, price: float, stock: float 
 
 
 def delete_item(s, tenant: Tenant, item: Item, by: str | None = None) -> None:
+    from . import buildings  # buildings imports this module
+    if buildings.is_flat(item) or item.sku in buildings.all_of(s, tenant.id):
+        raise ValueError(f"{item.sku} belongs to a building. Change or remove the building in Settings first")
     log_activity(s, tenant.id, None, "stock", body="Item deleted", sku=item.sku, name=item.name, before=item.stock, after=None, by=by, deleted=True)
     s.delete(item)
 
@@ -105,6 +108,8 @@ def import_catalog(s, tenant: Tenant, text: str) -> int:
         item.attrs = {k: v for k, v in row.items() if v}
         s.add(item)
         existing[sku] = item
+    from . import buildings  # buildings imports this module
+    buildings.after_import(s, tenant, existing)
     return len(rows)
 
 

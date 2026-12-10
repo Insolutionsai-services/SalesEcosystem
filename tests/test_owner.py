@@ -118,3 +118,35 @@ def test_admin_sign_in_replaces_the_old_key(client, monkeypatch):  # noqa: F811
     client.post("/v1/admin-auth/login", json={"username": "admin", "password": "Str0ng-Pass!x"})
     assert client.get("/v1/tenants").status_code == 200                               # creating and listing companies works from /admin
     assert client.post("/v1/tenants", json={"name": "New Co"}).status_code == 200
+
+
+def test_admin_edits_prices_with_history(client, monkeypatch):  # noqa: F811
+    import copy
+    from salescore.services import admin_auth, users
+    monkeypatch.setattr(admin_auth, "_fails", {})
+    monkeypatch.setenv("ADMIN_PASSWORD_HASH", users.hash_password("Str0ng-Pass!x"))
+    company(client, "Acme Paints", "boss@acme.in")
+    client.post("/v1/admin-auth/login", json={"username": "admin", "password": "Str0ng-Pass!x"})
+    view = client.get("/v1/owner/pricing").json()
+    settings = copy.deepcopy(view["settings"])
+    assert view["history"] == [] and settings["plans"]["starter"] == 5000
+
+    bad = copy.deepcopy(settings); bad["price"]["call_minutes"] = 2.0          # below the ₹3.62 it costs us
+    r = client.put("/v1/owner/pricing", json={"settings": bad})
+    assert r.status_code == 422 and "below your cost" in r.json()["detail"]
+
+    settings["plans"]["starter"] = 5500; settings["price"]["ai"] = 1.2
+    r = client.put("/v1/owner/pricing", json={"settings": settings, "note": "new year prices"}).json()
+    hist = r["view"]["history"]
+    assert hist[0]["by"] == "admin" and hist[0]["note"] == "new year prices"
+    assert "Starter ₹5,000 → ₹5,500" in hist[0]["changes"] and r["view"]["settings"]["price"]["ai"] == 1.2
+
+    client.post("/v1/admin-auth/logout")                                         # customers see the new price at once
+    login(client, "boss@acme.in", "owner-pass-1")
+    starter = next(p for p in client.get("/v1/plans").json()["presets"] if p["key"] == "starter")
+    assert starter["price"] == 5500
+    client.post("/v1/auth/logout")
+
+    client.post("/v1/admin-auth/login", json={"username": "admin", "password": "Str0ng-Pass!x"})
+    r = client.post("/v1/owner/pricing/restore/0").json()                       # back to the original prices
+    assert r["view"]["settings"]["plans"]["starter"] == 5000 and len(r["view"]["history"]) == 2

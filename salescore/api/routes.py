@@ -20,7 +20,7 @@ from ..core.models import Activity, Campaign, Client, Contact, Quote, Task, Tena
 from ..core.playbook import setting
 from ..core.utils import norm_email, norm_phone, now
 from ..marketing import attribution, audience, distribution, orchestrator, poster, strategy
-from ..services import access, activity, pricing, catalog, channels, compliance, contacts, plan, quotes, estate_ai, realestate, receipt, tasks, users, voice_auto
+from ..services import access, activity, buildings, pricing, catalog, channels, compliance, contacts, plan, quotes, estate_ai, realestate, receipt, tasks, users, voice_auto
 from ..workflows import approvals, copilot, followups, inbound, photo_order, scheduler
 from . import schemas
 from .deps import admin_user, agent_editor, db, manager, owned, require_admin, signed_in, tenant_of, transaction
@@ -399,6 +399,20 @@ def estate_plots(t: Tenant = Depends(tenant_of), s=Depends(db)):
     return realestate.plots(s, _estates(t))
 
 
+@router.put("/realestate/buildings", dependencies=[Depends(manager)])
+def save_building(body: schemas.BuildingSave, t: Tenant = Depends(tenant_of), user: User | None = Depends(signed_in), s=Depends(db)):
+    """The building on one or many plots: floors, flats per floor, lifts, parking. Booked and sold flats are never touched."""
+    with transaction(s):
+        return buildings.save(s, _estates(t), body.plots, body.config, _by(user))
+
+
+@router.delete("/realestate/buildings/{plot_sku:path}", dependencies=[Depends(manager)])
+def remove_building(plot_sku: str, t: Tenant = Depends(tenant_of), user: User | None = Depends(signed_in), s=Depends(db)):
+    with transaction(s):
+        buildings.remove(s, _estates(t), plot_sku, _by(user))
+    return {"removed": plot_sku}
+
+
 @router.get("/realestate/suggestions")
 def estate_suggestions(t: Tenant = Depends(tenant_of), s=Depends(db)):
     """AI suggestions: what to buy, what to charge, payments to collect and leads to call back, each with its formula."""
@@ -420,6 +434,7 @@ def plan_status(t: Tenant = Depends(tenant_of), s=Depends(db)):
 @router.get("/plans")
 def plans_page(t: Tenant = Depends(tenant_of), s=Depends(db)):
     """Plan & billing page: presets, unit prices built from provider costs, the company's plan and its last plan request."""
+    pricing.sync(s)   # prices edited at /admin take effect at once
     last = s.scalars(select(Activity).where(Activity.tenant_id == t.id, Activity.type == "plan_request").order_by(Activity.id.desc()).limit(1)).first()
     st = plan.status(s, t)
     return {**pricing.catalog(), "current": {**pricing.current(t), "days_left": st["days_left"], "expired": st["expired"]},
@@ -436,6 +451,7 @@ def pricing_costs(companies: int | None = None):
 def request_plan(body: schemas.PlanRequest, user: User = Depends(admin_user), s=Depends(db)):
     """Sales lead: ask for a plan. The price is worked out here, recorded, and the GYC team switches it on after confirming."""
     t = s.get(Tenant, user.tenant_id)
+    pricing.sync(s)
     with transaction(s):
         q = pricing.stamp(pricing.quote(body.model_dump()), user.email)
         activity.log_activity(s, t.id, None, "plan_request", f"Asked for the {q['label']} plan", **q)

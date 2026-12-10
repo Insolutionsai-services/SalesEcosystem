@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 from ..core.models import Contact, Quote, Tenant
 from ..core.playbook import setting
 from ..core.utils import now, parse_csv, parse_date
+from . import buildings
 from .activity import log_activity
 from .catalog import change_stock, get_items
 from .contacts import find_or_create_contact, update_contact
@@ -45,6 +46,7 @@ def create_quote(s, tenant: Tenant, contact: Contact, lines: list[dict], discoun
             reasons.append(f"{item.sku}: asked {qty:g}, in stock {item.stock:g}")
         priced.append(_line(item.sku, item.name, qty, item.price))
 
+    buildings.check_free(s, tenant.id, list(items.values()))
     subtotal = round(sum(ln["amount"] for ln in priced), 2)
     net = subtotal * (1 - discount_pct / 100)
     tax = round(net * setting(tenant, "pricing.tax_pct") / 100, 2)
@@ -86,9 +88,12 @@ def close_quote(s, tenant: Tenant, quote: Quote, status: str, reason: str = "") 
         sold = Counter()
         for ln in quote.lines:
             sold[ln["sku"]] += ln["qty"]
-        for sku, item in get_items(s, tenant.id, sold).items():
+        items = get_items(s, tenant.id, sold)
+        buildings.check_free(s, tenant.id, list(items.values()), skip_quote=quote.id)
+        for sku, item in items.items():
             if item.stock is not None:
                 change_stock(s, tenant, item, max(0, item.stock - sold[sku]), f"Order #{quote.id} won")
+        buildings.mark_sold(s, tenant, list(items.values()), f"Order #{quote.id} won")
     quote.status, quote.note = status, "; ".join(filter(None, [quote.note, reason])) or None
     quote.closed_at = now()
     contact = s.get(Contact, quote.contact_id)

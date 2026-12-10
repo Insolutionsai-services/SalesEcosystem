@@ -96,9 +96,10 @@ def _venture_words(ventures: list[dict]) -> dict[str, str]:
 
 
 def _plots(s, tenant) -> list[dict]:
+    """Land plots only: a plot with a building on it is priced per flat, so it would skew every rate per sq yd here."""
     flat = []
     for v in realestate.plots(s, tenant)["ventures"]:
-        flat += [{**p, "venture": v["name"], "location": v.get("location")} for p in v["plots"]]
+        flat += [{**p, "venture": v["name"], "location": v.get("location")} for p in v["plots"] if not p["building"]]
     return flat
 
 

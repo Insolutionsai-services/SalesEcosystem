@@ -143,6 +143,17 @@ class Item(Base):
     attrs: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
+class Building(Base):
+    """What stands on a plot (floors, flats per floor, lifts, parking). Its flats are ordinary items; see services/buildings.py."""
+    __tablename__ = "buildings"
+    __table_args__ = (UniqueConstraint("tenant_id", "plot_sku"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    plot_sku: Mapped[str] = mapped_column(String(100))
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    land_price: Mapped[float] = mapped_column(Float)  # the plot's own price, put back when the building is removed
+
+
 class Quote(Base):
     """Quotes and orders are one table: an order is a quote with status 'won'."""
     __tablename__ = "quotes"
@@ -210,6 +221,16 @@ class Campaign(Base):
     results: Mapped[dict | None] = mapped_column(JSON)         # Analytics agent output (attribution, A/B, lift)
     send_at: Mapped[datetime | None] = mapped_column(DateTime)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class PricingVersion(Base):
+    """One row per save of the prices and costs on /admin → Pricing; the newest is live (services/pricing.py)."""
+    __tablename__ = "pricing_versions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON)
+    note: Mapped[str | None] = mapped_column(String(200))
+    created_by: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 

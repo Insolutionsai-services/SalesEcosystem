@@ -104,6 +104,11 @@ class PlanRequest(BaseModel):
     addons: dict[str, dict] = {}       # {addon: {pack: index, qty: n}}
 
 
+class BuildingSave(BaseModel):
+    plots: list[str] = Field(max_length=500)  # the same building on each of these plots
+    config: dict                              # checked by buildings.clean
+
+
 class GeminiKey(BaseModel):
     key: str = Field("", max_length=200)  # blank = remove
 

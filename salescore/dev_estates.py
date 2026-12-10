@@ -13,6 +13,7 @@ from .analytics.training import train_tenant
 from .core.models import Activity, Client, Contact, Item, Session, Tenant, User
 from .core.utils import norm_phone, now, parse_csv
 from .dev import DEMO_DIR
+from .services import buildings, realestate
 from .services.catalog import import_catalog
 from .services.contacts import import_contacts
 from .services.quotes import create_quote, import_orders
@@ -43,11 +44,31 @@ def _csv(rows: list[dict]) -> str:
     return out.getvalue()
 
 
+DEMO_BUILDINGS = [  # taken in turn by the free plots
+    {"floors": 6, "bhk2": 1, "bhk3": 1, "lifts": 1, "parking_per_flat": 1, "exceptions": {"0": {"use": "parking"}}},
+    {"floors": 9, "bhk2": 2, "bhk3": 1, "lifts": 2, "parking_per_flat": 1, "exceptions": {"0": {"use": "parking"}, "8": {"use": "flats", "bhk2": 0, "bhk3": 2}}},
+    {"floors": 4, "bhk2": 2, "bhk3": 0, "lifts": 0, "parking_per_flat": 1, "exceptions": {"0": {"use": "shops"}}}]
+DEMO_FLATS = {"2": {"area": 780, "price": 5_200_000}, "3": {"area": 1050, "price": 7_400_000}}
+
+
+def add_demo_buildings(s, tenant: Tenant) -> None:
+    """Buildings on two of every three free plots, once: if someone removes them they stay removed. The rest stays land for the land suggestions."""
+    if s.scalars(select(Activity.id).where(Activity.tenant_id == tenant.id, Activity.type == "building")).first():
+        return
+    free = [p["sku"] for v in realestate.plots(s, tenant)["ventures"] for p in v["plots"] if p["status"] == "available"]
+    chosen = [sku for i, sku in enumerate(free) if i % 3 != 2]
+    for n, design in enumerate(DEMO_BUILDINGS):
+        buildings.save(s, tenant, chosen[n::3], {**design, "types": DEMO_FLATS})
+    s.commit()
+
+
 def seed_estates(s=None) -> Tenant:
     """Creates the company once; later runs only make sure the sign-in exists."""
     if s is None:
         with Session() as own:
-            return seed_estates(own)
+            tenant = seed_estates(own)
+            add_demo_buildings(own, tenant)
+            return tenant
     tenant = s.scalars(select(Tenant).where(Tenant.name == ESTATES_TENANT)).first()
     if tenant is None:
         tenant = Tenant(name=ESTATES_TENANT, plan="unlimited", playbook=json.loads(_read("playbook.json")))

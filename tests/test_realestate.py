@@ -19,6 +19,104 @@ def test_plots_by_venture_with_buyers(s, estates):
     assert sold["buyer"]["price"] == sold["price"] and sold["buyer"]["source"] in ("Our lead", "Broker")
 
 
+CONFIG = {"floors": 4, "bhk2": 1, "bhk3": 1, "lifts": 1, "parking_per_flat": 1, "exceptions": {"0": {"use": "parking"}, "3": {"use": "flats", "bhk2": 0, "bhk3": 1}},
+          "types": {"2": {"area": 1100, "price": 6_000_000}, "3": {"area": 1500, "price": 8_000_000}}}
+
+
+def _free(s, t, n=2):
+    return [p for v in realestate.plots(s, t)["ventures"] for p in v["plots"] if p["status"] == "available"][:n]
+
+
+def _plot(s, t, sku):
+    return next(p for v in realestate.plots(s, t)["ventures"] for p in v["plots"] if p["sku"] == sku)
+
+
+def _buyer(s, t, n=0):
+    from sqlalchemy import select
+    from salescore.core.models import Contact
+    return s.scalars(select(Contact).where(Contact.tenant_id == t.id)).all()[n]
+
+
+def test_building_makes_flats_with_parking(s, estates):
+    from salescore.services import buildings, catalog, estate_ai
+    a, b = (p["sku"] for p in _free(s, estates))
+    land = _plot(s, estates, a)["price"]
+    count = len(estate_ai._plots(s, estates))
+    assert buildings.save(s, estates, [a, b], CONFIG) == {"plots": 2, "flats": 10}
+    built = _plot(s, estates, a)["building"]
+    assert [f["no"] for f in built["flats"]] == ["101", "102", "201", "202", "301"]  # parking on the ground, one 3 BHK on top
+    assert [f["bhk"] for f in built["flats"]] == [2, 3, 2, 3, 3] and [f["parking"] for f in built["flats"]] == [[1], [2], [3], [4], [5]]
+    assert built["parking_at"] == "Ground floor" and _plot(s, estates, a)["price"] == 36_000_000  # whole building = all its flats
+    assert sum(len(v["plots"]) for v in realestate.plots(s, estates)["ventures"]) == 50  # flats are not counted as plots
+    assert len(estate_ai._plots(s, estates)) == count - 2  # and don't skew the land rates
+    # a catalog CSV rewrites the plot's row: the building survives, the new land price is remembered
+    catalog.import_catalog(s, estates, f"sku,name,price,stock,venture,plot_no,size_sqyd\n{a},Plot again,4100000,1,Sunrise Meadows,1,200")
+    assert _plot(s, estates, a)["price"] == 36_000_000 and _plot(s, estates, a)["building"]["land_price"] == 4_100_000
+    buildings.remove(s, estates, b)
+    assert _plot(s, estates, b)["building"] is None and land != 36_000_000
+
+
+def test_flats_one_by_one_or_the_whole_building_never_both(s, estates):
+    from salescore.services import buildings, catalog, quotes
+    a, b = (p["sku"] for p in _free(s, estates))
+    buildings.save(s, estates, [a, b], CONFIG)
+    who = _buyer(s, estates)
+    q = quotes.create_quote(s, estates, who, [{"sku": f"{a}-101"}])
+    assert _plot(s, estates, a)["status"] == "partial"
+    with pytest.raises(ValueError, match="flat 101 is already booked"):
+        quotes.create_quote(s, estates, who, [{"sku": a}])
+    quotes.close_quote(s, estates, q, "won")
+    assert catalog.get_items(s, estates.id, [a])[a].stock == 0  # the whole building is off the market
+    whole = quotes.create_quote(s, estates, who, [{"sku": b}])
+    with pytest.raises(ValueError, match="whole building is booked"):
+        quotes.create_quote(s, estates, who, [{"sku": f"{b}-101"}])
+    quotes.close_quote(s, estates, whole, "won")
+    assert _plot(s, estates, b)["status"] == "sold" and catalog.get_items(s, estates.id, [f"{b}-101"])[f"{b}-101"].stock == 0
+    with pytest.raises(ValueError, match="can't be changed"):
+        buildings.save(s, estates, [b], CONFIG)
+
+
+def test_changing_a_building_keeps_booked_flats(s, estates):
+    from salescore.services import buildings, catalog, quotes
+    a = _free(s, estates, 1)[0]["sku"]
+    buildings.save(s, estates, [a], CONFIG)
+    quotes.create_quote(s, estates, _buyer(s, estates), [{"sku": f"{a}-202"}])
+    dearer = {**CONFIG, "floors": 6, "parking_per_flat": 2, "types": {"2": {"area": 1100, "price": 7_000_000}, "3": {"area": 1500, "price": 9_000_000}}}
+    buildings.save(s, estates, [a], dearer)
+    flats = {f["no"]: f for f in _plot(s, estates, a)["building"]["flats"]}
+    assert flats["202"]["price"] == 8_000_000 and flats["202"]["parking"] == [4] and flats["502"]["price"] == 9_000_000
+    taken = [n for f in flats.values() for n in f["parking"]]
+    assert len(taken) == len(set(taken))  # no slot is given twice
+    for bad in ({**CONFIG, "floors": 2, "exceptions": {}}, {**CONFIG, "bhk2": 2, "bhk3": 0}):
+        with pytest.raises(ValueError, match="202 is already booked"):
+            buildings.save(s, estates, [a], bad)
+    with pytest.raises(ValueError, match="building stays"):
+        buildings.remove(s, estates, a)
+    with pytest.raises(ValueError, match="belongs to a building"):
+        catalog.delete_item(s, estates, catalog.get_items(s, estates.id, [f"{a}-101"])[f"{a}-101"])
+
+
+def test_demo_company_gets_its_buildings_once(s, estates):
+    from salescore.dev_estates import add_demo_buildings
+    from salescore.services import buildings
+    add_demo_buildings(s, estates)
+    ventures = realestate.plots(s, estates)["ventures"]
+    built = [p["sku"] for v in ventures for p in v["plots"] if p["building"]]
+    assert all(v["flats"]["available"] for v in ventures) and any(p["status"] == "available" and not p["building"] for v in ventures for p in v["plots"])
+    buildings.remove(s, estates, built[0])
+    add_demo_buildings(s, estates)
+    assert len(buildings.all_of(s, estates.id)) == len(built) - 1  # a removed building stays removed
+
+
+def test_building_form_is_checked():
+    from salescore.services import buildings
+    for bad, why in (({"floors": 0}, "Floors"), ({"bhk2": 0, "bhk3": 0}, "every floor"), ({"types": {}}, "area and price"), ({"lifts": 99}, "Lifts"),
+                     ({"exceptions": {"9": {"use": "parking"}}}, "Exception floor"), ({"exceptions": {str(n): {"use": "shops"} for n in range(4)}}, "at least one floor"),
+                     ({"floors": "x"}, "whole number"), ({"floors": 40, "bhk2": 12, "bhk3": 0, "exceptions": {}}, "at most 240")):
+        with pytest.raises(ValueError, match=why):
+            buildings.clean({**CONFIG, **bad})
+
+
 def test_clients_are_brokers_with_their_leads(s, estates):
     data = realestate.clients(s, estates)
     assert [c["name"] for c in data["clients"]][0] == "Ramesh Reddy" and len(data["clients"]) == 4
