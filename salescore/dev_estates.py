@@ -52,8 +52,9 @@ DEMO_FLATS = {"2": {"area": 780, "price": 5_200_000}, "3": {"area": 1050, "price
 
 
 def add_demo_buildings(s, tenant: Tenant) -> None:
-    """Buildings on two of every three free plots, once: if someone removes them they stay removed. The rest stays land for the land suggestions."""
-    if s.scalars(select(Activity.id).where(Activity.tenant_id == tenant.id, Activity.type == "building")).first():
+    """Buildings on two of every three free plots, once: if a person removes one, none are added again. The rest stays land for the land suggestions."""
+    if s.scalars(select(Activity.id).where(Activity.tenant_id == tenant.id, Activity.type == "building", Activity.body.like("Building removed%"),
+                                              Activity.data["by"].as_string().is_not(None))).first() or buildings.all_of(s, tenant.id):
         return
     free = [p["sku"] for v in realestate.plots(s, tenant)["ventures"] for p in v["plots"] if p["status"] == "available"]
     chosen = [sku for i, sku in enumerate(free) if i % 3 != 2]
@@ -111,6 +112,7 @@ def seed_estates(s=None) -> Tenant:
         analyse(s, tenant)
         s.commit()
     _demand_chats(s, tenant)  # older databases
+    _plot_sides(s, tenant)
     s.commit()
     email, name, role, password = ESTATES_USER
     password = os.getenv("DEMO_PASSWORD") or password
@@ -122,6 +124,14 @@ def seed_estates(s=None) -> Tenant:
     s.commit()
     return tenant
 
+
+
+def _plot_sides(s, tenant: Tenant) -> None:
+    """Demo plots from before measurements existed get theirs."""
+    sides = {r["sku"]: {k: r[k] for k in ("breadth_ft", "length_ft")} for r in parse_csv(_read("plots.csv"))}
+    for item in s.scalars(select(Item).where(Item.tenant_id == tenant.id, Item.sku.in_(sides))):
+        if not item.attrs.get("breadth_ft"):
+            item.attrs = {**item.attrs, **sides[item.sku]}
 
 
 def _demand_chats(s, tenant: Tenant) -> None:

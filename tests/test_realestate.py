@@ -96,16 +96,43 @@ def test_changing_a_building_keeps_booked_flats(s, estates):
         catalog.delete_item(s, estates, catalog.get_items(s, estates.id, [f"{a}-101"])[f"{a}-101"])
 
 
-def test_demo_company_gets_its_buildings_once(s, estates):
+def test_demo_company_gets_its_buildings(s, estates):
     from salescore.dev_estates import add_demo_buildings
     from salescore.services import buildings
     add_demo_buildings(s, estates)
     ventures = realestate.plots(s, estates)["ventures"]
     built = [p["sku"] for v in ventures for p in v["plots"] if p["building"]]
     assert all(v["flats"]["available"] for v in ventures) and any(p["status"] == "available" and not p["building"] for v in ventures for p in v["plots"])
-    buildings.remove(s, estates, built[0])
+    for sku in built:
+        buildings.remove(s, estates, sku)
+    add_demo_buildings(s, estates)  # removed by the app itself: they come back
+    assert set(buildings.all_of(s, estates.id)) == set(built)
+    for sku in built:
+        buildings.remove(s, estates, sku, by="Sales lead")
     add_demo_buildings(s, estates)
-    assert len(buildings.all_of(s, estates.id)) == len(built) - 1  # a removed building stays removed
+    assert not buildings.all_of(s, estates.id)  # removed by a person: they stay removed
+
+
+def test_plots_are_drawn_from_their_measurements(s, estates):
+    from salescore.services import catalog
+    plots = [p for v in realestate.plots(s, estates)["ventures"] for p in v["plots"]]
+    assert all(p["measured"] and abs(p["breadth"] * p["length"] / 9 - p["size"]) < 1 for p in plots)  # the demo sides match the area sold
+    assert [p["row"] for p in plots[:6]] == [1, 1, 1, 1, 1, 2]
+    a, b = plots[0]["sku"], plots[7]["sku"]
+    assert realestate.save_layout(s, estates, [a, b], 35, 52.5, 4) == {"plots": 2}
+    assert [(_plot(s, estates, k)["breadth"], _plot(s, estates, k)["length"], _plot(s, estates, k)["row"]) for k in (a, b)] == [(35, 52.5, 4)] * 2
+    realestate.save_layout(s, estates, [a], None, None, 2)  # only the row: the sides stay
+    assert _plot(s, estates, a)["breadth"] == 35 and _plot(s, estates, a)["row"] == 2 and _plot(s, estates, a)["size"] == plots[0]["size"]
+    # a price list without measurements keeps them; a plot that never had any is estimated and says so
+    catalog.import_catalog(s, estates, f"sku,name,price,venture,plot_no,size_sqyd\n{a},Plot 1,4100000,Sunrise Meadows,1,200\nSM-99,Plot 99,4100000,Sunrise Meadows,99,150\n")
+    assert _plot(s, estates, a)["breadth"] == 35
+    new = _plot(s, estates, "SM-99")
+    assert not new["measured"] and (new["breadth"], new["length"]) == (30, 45)
+    for bad, why in (((30, None, None), "both"), ((None, None, None), "breadth and length"), ((0, 60, None), "between"), ((float("nan"), 60, None), "between"), ((30, 60, 0), "row")):
+        with pytest.raises(ValueError, match=why):
+            realestate.save_layout(s, estates, [a], *bad)
+    with pytest.raises(ValueError, match="nope is not a plot"):
+        realestate.save_layout(s, estates, [a, "nope"], 30, 60, None)
 
 
 def test_building_form_is_checked():

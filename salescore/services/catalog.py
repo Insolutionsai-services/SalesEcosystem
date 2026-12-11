@@ -11,6 +11,9 @@ from .activity import log_activity
 MIN_MATCH = 0.05
 
 
+LAYOUT = ("breadth_ft", "length_ft", "layout_row")  # where a plot stands in the layout and its sides, in feet
+
+
 def item_dict(item: Item) -> dict:
     return {"sku": item.sku, "name": item.name, "description": item.description, "price": item.price,
             "currency": item.currency, "stock": item.stock, **item.attrs}
@@ -105,7 +108,8 @@ def import_catalog(s, tenant: Tenant, text: str) -> int:
             log_activity(s, tenant.id, None, "stock", body="Item added (catalog import)", sku=sku, name=item.name, before=None, after=new_stock)
         else:
             change_stock(s, tenant, item, new_stock, "Catalog import")
-        item.attrs = {k: v for k, v in row.items() if v}
+        kept = {k: v for k, v in (item.attrs or {}).items() if k in LAYOUT}  # a price list without measurements keeps the ones already entered
+        item.attrs = {**kept, **{k: v for k, v in row.items() if v}}
         s.add(item)
         existing[sku] = item
     from . import buildings  # buildings imports this module
