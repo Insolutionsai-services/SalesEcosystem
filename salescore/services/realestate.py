@@ -7,7 +7,11 @@ from sqlalchemy import select
 from ..core.models import Building, Client, Contact, Item, Quote, Tenant
 from ..core.playbook import setting
 from . import buildings
+from .activity import log_activity
+from .catalog import get_items, reindex
 from .quotes import PAID_SLACK
+
+SIDE_FT, MAX_ROWS = (5, 2000), 200
 
 
 def enabled(tenant: Tenant) -> bool:
@@ -44,6 +48,45 @@ def _building(b: Building, flats: list[Item], state) -> dict:
             "parking_at": buildings.parking_place(c), "flats": rows}
 
 
+def _number(v, lo: float, hi: float) -> float | None:
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return None
+    return n if lo <= n <= hi else None
+
+
+def _sides(a: dict, size: int | None) -> dict:
+    """Breadth (the road side) and length in feet. Not entered yet: estimated from the area as 2 by 3, and marked so nobody takes it for a measurement."""
+    breadth, length = _number(a.get("breadth_ft"), *SIDE_FT), _number(a.get("length_ft"), *SIDE_FT)
+    if breadth and length:
+        return {"breadth": breadth, "length": length, "measured": True}
+    breadth = ((size or 200) * 9 / 1.5) ** .5
+    return {"breadth": round(breadth), "length": round(breadth * 1.5), "measured": False}
+
+
+def save_layout(s, tenant: Tenant, skus: list[str], breadth: float | None, length: float | None, row: int | None, by: str | None = None) -> dict:
+    """The sides and the row of one or many plots. A blank field keeps what each plot has. The area a plot is sold by is never changed."""
+    if (breadth is None) != (length is None):
+        raise ValueError("enter both the breadth and the length")
+    if breadth is None and row is None:
+        raise ValueError("enter the breadth and length, or a row")
+    if breadth is not None and not (_number(breadth, *SIDE_FT) and _number(length, *SIDE_FT)):
+        raise ValueError(f"breadth and length must be between {SIDE_FT[0]} and {SIDE_FT[1]} feet")
+    if row is not None and not 1 <= row <= MAX_ROWS:
+        raise ValueError(f"row must be between 1 and {MAX_ROWS}")
+    items = get_items(s, tenant.id, skus)
+    missing = [k for k in skus if k not in items or buildings.is_flat(items[k])]
+    if not skus or missing:
+        raise ValueError(f"choose a plot first{': ' + ', '.join(missing) + ' is not a plot' if missing else ''}")
+    new = {k: v for k, v in {"breadth_ft": breadth, "length_ft": length, "layout_row": row}.items() if v is not None}
+    for item in items.values():
+        item.attrs = {**item.attrs, **new}
+    log_activity(s, tenant.id, None, "layout", body=f"Layout updated for {len(items)} plots", skus=sorted(items), by=by)
+    reindex(s, tenant.id)  # customers can ask for the size right away
+    return {"plots": len(items)}
+
+
 def plots(s, tenant: Tenant) -> dict:
     """Every venture with its plots. A plot is available, booked or sold; "partial" = its building is selling flat by flat."""
     sold, booked = _sales(s, tenant.id)
@@ -72,11 +115,14 @@ def plots(s, tenant: Tenant) -> dict:
                 v["flats"][status if who else f["status"]] += 1  # sold whole: every flat went with it
                 v["sold_value"] += f["price"] if f["status"] == "sold" else 0
         v["sold_value"] += item.price if item.sku in sold else 0
-        v["plots"].append({"sku": item.sku, "no": num("plot_no"), "size": num("size_sqyd"), "facing": a.get("facing"),
+        v["plots"].append({"sku": item.sku, "no": num("plot_no"), "size": num("size_sqyd"), **_sides(a, num("size_sqyd")), "row": int(_number(a.get("layout_row"), 1, MAX_ROWS) or 0), "facing": a.get("facing"),
                            "road": num("road_ft"), "corner": bool(a.get("corner")), "price": item.price, "status": status, "buyer": who, "building": building})
     for v in ventures.values():
         v["sold_value"] = round(v["sold_value"], 2)
         v["plots"].sort(key=lambda p: p["no"] or 0)
+        per_row = 10 if len(v["plots"]) > 60 else 5
+        for i, p in enumerate(v["plots"]):
+            p["row"] = p["row"] or i // per_row + 1  # no row entered: by plot number
     return {"ventures": list(ventures.values())}
 
 

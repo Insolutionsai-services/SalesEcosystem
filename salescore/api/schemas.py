@@ -109,6 +109,13 @@ class BuildingSave(BaseModel):
     config: dict                              # checked by buildings.clean
 
 
+class PlotLayout(BaseModel):
+    plots: list[str] = Field(max_length=1000)
+    breadth_ft: float | None = None  # the road side; None = keep
+    length_ft: float | None = None
+    row: int | None = None
+
+
 class GeminiKey(BaseModel):
     key: str = Field("", max_length=200)  # blank = remove
 

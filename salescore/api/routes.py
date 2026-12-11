@@ -399,6 +399,13 @@ def estate_plots(t: Tenant = Depends(tenant_of), s=Depends(db)):
     return realestate.plots(s, _estates(t))
 
 
+@router.put("/realestate/layout", dependencies=[Depends(manager)])
+def save_plot_layout(body: schemas.PlotLayout, t: Tenant = Depends(tenant_of), user: User | None = Depends(signed_in), s=Depends(db)):
+    """Breadth, length and row of the chosen plots: the Blueprint is drawn from these."""
+    with transaction(s):
+        return realestate.save_layout(s, _estates(t), body.plots, body.breadth_ft, body.length_ft, body.row, _by(user))
+
+
 @router.put("/realestate/buildings", dependencies=[Depends(manager)])
 def save_building(body: schemas.BuildingSave, t: Tenant = Depends(tenant_of), user: User | None = Depends(signed_in), s=Depends(db)):
     """The building on one or many plots: floors, flats per floor, lifts, parking. Booked and sold flats are never touched."""

@@ -584,14 +584,15 @@
   .bp-title { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
   .bp-title b { font-family: var(--font-display); font-size: 1.1rem; display: block; }
   .bp-north { width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--muted); display: grid; place-items: center; font-size: .7rem; font-weight: 700; color: var(--muted); background: var(--surface); }
-  .bp-rows { display: flex; flex-direction: column; gap: 6px; }
-  .bp-row { display: grid; gap: 8px; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .bp-road { display: flex; align-items: center; justify-content: center; height: 26px; border-radius: 6px; font-size: .68rem; letter-spacing: .14em; text-transform: uppercase;
-    color: var(--muted); background: repeating-linear-gradient(90deg, var(--surface-3) 0 14px, transparent 14px 22px); border-block: 1.5px dashed var(--line-strong); }
-  .plot { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; aspect-ratio: 1.15; min-width: 0; padding: 4px;
+  .bp-map { overflow: auto; }
+  .bp-plan { position: relative; margin: 0 auto; }
+  .bp-road { position: absolute; display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: .68rem; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--muted); background: var(--surface-3); } .bp-road.side { writing-mode: vertical-rl; rotate: 180deg; }
+  .plot { position: absolute; container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; padding: 0;
     border-radius: 8px; border: 1.5px solid var(--agent); background: var(--agent-soft); color: var(--ink); cursor: pointer; transition: transform .15s var(--ease), box-shadow .15s var(--ease); }
   .plot b { font-family: var(--font-display); font-size: 1.05rem; line-height: 1; } .plot span { font-size: .68rem; color: var(--muted); }
-  .plot:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+  .plot:hover { z-index: 1; box-shadow: var(--shadow-hover); outline: 2px solid var(--agent); }
+  @container (max-width: 50px) or (max-height: 34px) { .plot span { display: none; } } @container (max-width: 22px) or (max-height: 16px) { .plot b { font-size: .6rem; } }
   .plot.booked { border-color: var(--human); background: var(--human-soft); }
   .plot.sold { border-color: var(--line-strong); color: var(--muted); background: repeating-linear-gradient(135deg, var(--surface-3) 0 6px, var(--surface-2) 6px 12px); }
   .plot[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 1px; }
@@ -602,6 +603,8 @@
   .b3 { position: relative; height: clamp(360px, 68vh, 620px); border-radius: var(--r); overflow: hidden; background: #0b2236; }
   .b3 canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; } .b3 canvas.over { cursor: pointer; } .b3 canvas:active { cursor: grabbing; }
   .b3-tip { position: absolute; pointer-events: none; transform: translate(-50%, calc(-100% - 14px)); background: #f3fbff; color: #0b2236; border-radius: 8px; padding: 5px 10px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+  .bp-tip { position: fixed; z-index: 60; left: 0; top: 0; pointer-events: none; width: 230px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow-hover); } .bp-tip[hidden] { display: none; }
+  .bp-tip .facts-list { font-size: .8rem; gap: 3px 10px; margin-top: 8px; } .bp-tip .row { justify-content: space-between; }
   .b3-btns { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
   .b3-btns button { border: 1px solid #ffffff40; background: #0b2236cc; color: #eaf6ff; border-radius: 8px; min-width: 34px; height: 34px; padding: 0 10px; font: inherit; font-size: .84rem; cursor: pointer; } .b3-btns button:hover { background: #17405f; }
   .b3-empty { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 150px); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 18px; border-radius: 12px; background: #f3fbff; color: #0b2236; font-size: .84rem; text-align: center; } .b3-empty[hidden] { display: none; }
@@ -1097,6 +1100,7 @@
               <div class="b3-btns"><button type="button" id="b3Home" hidden>Whole community</button><button type="button" data-zoom="1.3" aria-label="Zoom in">+</button><button type="button" data-zoom="0.77" aria-label="Zoom out">−</button></div>
               <div class="b3-empty" id="b3Empty" data-admin hidden><b>No buildings here yet</b><span>Add floors and flats to your plots and they will stand here.</span><button class="btn human" type="button" id="b3Setup">Add buildings</button></div>
               <div class="b3-hint">Scroll to zoom · drag to turn · Shift + drag to move · click a plot</div></div>
+            <div class="row small" id="bpNote" style="justify-content:space-between;margin-bottom:10px" hidden></div>
             <div class="bp-map" id="bpMap" hidden></div></div>
           <aside class="panel" id="bpDetail" aria-live="polite"></aside>
         </div>
@@ -1197,6 +1201,18 @@
           <div class="row" data-admin><button class="btn human" id="aiSave">Save key</button><button class="btn ghost" id="aiRemove" hidden>Remove key</button></div>
           <p class="tiny muted" style="margin:0" data-member-note>Only the sales lead can change the AI key.</p>
         </div>
+        <form class="panel stack" style="margin-top:22px" id="lyForm" data-industry="realestate" data-admin hidden novalidate>
+          <div class="panel-head"><h2>Plot layout</h2><select id="lyVenture" style="width:auto" aria-label="Venture"></select></div>
+          <p class="small muted" style="margin:0">Choose the plots that share a size, enter their sides and save. The flat map in Blueprint is drawn to scale from these.</p>
+          <div><div class="row" style="justify-content:space-between"><b class="small">Plots</b><button class="btn sm ghost" type="button" id="lyAll">Select all without measurements</button></div><div class="bd-chips" id="lyPlots"></div></div>
+          <div class="bd-grid">
+            <div><label for="lyB">Breadth, road side (ft)</label><input id="lyB" type="number" min="5" max="2000" step="any" placeholder="Keep as it is"></div>
+            <div><label for="lyL">Length, depth (ft)</label><input id="lyL" type="number" min="5" max="2000" step="any" placeholder="Keep as it is"></div>
+            <div><label for="lyR">Row (1 = farthest from the gate)</label><input id="lyR" type="number" min="1" max="200" placeholder="Keep as it is"></div></div>
+          <div class="small" id="lySum" aria-live="polite"></div>
+          <div class="row"><button class="btn human" type="submit" id="lySave">Save layout</button></div>
+          <p class="tiny muted" style="margin:0">Many different sizes? Add the columns breadth_ft, length_ft and layout_row to your plots CSV and import it. In a row, plots stand in order of their number.</p>
+        </form>
         <form class="panel stack" style="margin-top:22px" id="bdForm" data-industry="realestate" data-admin hidden novalidate>
           <div class="panel-head"><h2>Community &amp; buildings</h2><select id="bdVenture" style="width:auto" aria-label="Venture"></select></div>
           <p class="small muted" style="margin:0">Choose one or more plots, describe the building and save. Plots without a building stay as land. Every flat joins your catalog, so it can be quoted, booked and paid for.</p>
@@ -2253,6 +2269,8 @@ $("#anTiles").addEventListener("click", (e) => { if (e.target.closest("[data-got
 const PLOT_STATUS = { available: "Available", booked: "Booked", sold: "Sold", partial: "Selling flat by flat" };
 state.bp = { data: null, venture: null, sku: null, floor: null, flat: null, view: store.get("sc_bpview") || "3d" };
 const flatStatus = (p, f) => (p.buyer ? p.status : f.status);  // sold whole: every flat went with the building
+const bpFt = (n) => Number(n).toLocaleString("en-IN", { maximumFractionDigits: 1 });
+const bpSides = (p) => `${p.measured ? "" : "about "}${bpFt(p.breadth)} × ${bpFt(p.length)} ft`;
 const statTile = (lbl, val, sub, cls = "") => `<div class="tile ${cls}"><span class="lbl">${lbl}</span><span class="val num">${val}</span><span class="sub">${sub}</span></div>`;
 function plotDetail(p, v) {
   const box = $("#bpDetail");
@@ -2281,7 +2299,8 @@ function plotDetail(p, v) {
   const whole = p.buyer || !g ? buyer(p.buyer, p.status, "Nobody has bought this plot yet.") : "";
   box.innerHTML = `<div class="panel-head"><h2>Plot ${p.no}</h2>${pill(PLOT_STATUS[p.status], tone(p.status))}</div>
     <div class="small muted" style="margin:-8px 0 12px">${esc(v.name)}${v.location ? ` · ${esc(v.location)}` : ""}</div>
-    <dl class="facts-list"><dt>Size</dt><dd>${p.size} sq yd</dd><dt>Facing</dt><dd>${esc(p.facing || "–")}${p.corner ? " · corner" : ""}</dd>
+    <dl class="facts-list"><dt>Breadth (road side)</dt><dd class="num">${p.measured ? "" : "about "}${bpFt(p.breadth)} ft</dd><dt>Length (depth)</dt><dd class="num">${p.measured ? "" : "about "}${bpFt(p.length)} ft</dd>
+      <dt>Area</dt><dd class="num">${p.size ? `${p.size} sq yd` : "–"}</dd><dt>Facing</dt><dd>${esc(p.facing || "–")}${p.corner ? " · corner" : ""}</dd>
       <dt>Road</dt><dd>${p.road ? p.road + " ft" : "–"}</dd>${g ? `<dt>Building</dt><dd>${g.floors} floors, ${g.flats.length} flats</dd><dt>Lift</dt><dd>${g.lifts || "No"}</dd>
       <dt>Parking</dt><dd>${g.parking_per_flat ? `${g.parking_per_flat} per flat · ${esc(g.parking_at)}` : "None"}</dd>` : ""}<dt>${g ? "Whole building" : "Price"}</dt><dd class="num">${money(p.price)}</dd></dl>${whole}${inside}`;
 }
@@ -2516,6 +2535,67 @@ $("#bpDetail").addEventListener("click", (e) => {
   if (f) bpPick(sku, floor, f.dataset.flat);
 });
 $("#bpView").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) { state.bp.view = b.dataset.view; store.set("sc_bpview", state.bp.view); renderBlueprint(); } });
+// The plot under the cursor on the flat map. No sku: hide it.
+const bpTipBox = document.body.appendChild(Object.assign(document.createElement("div"), { className: "bp-tip", hidden: true }));
+function bpTip(sku, e) {
+  const p = sku && e.pointerType !== "touch" && bpPlan.plots.find((x) => x.sku === sku);  // a finger covers it; a tap opens the details anyway
+  bpTipBox.hidden = !p;
+  if (!p) return;
+  if (bpTipBox.dataset.sku !== sku || bpTipBox.plot !== p) {
+    bpTipBox.dataset.sku = sku; bpTipBox.plot = p;
+    const row = (k, v) => `<dt>${k}</dt><dd class="num">${v}</dd>`;
+    bpTipBox.innerHTML = `<div class="row"><b>Plot ${p.no}</b>${pill(PLOT_STATUS[p.status], p.status === "available" ? "agent" : p.status === "booked" ? "human" : "")}</div>
+      <dl class="facts-list">${row("Size", bpSides(p))}${p.size ? row("Area", `${p.size} sq yd`) : ""}${p.facing ? row("Facing", esc(p.facing) + (p.corner ? " · corner" : "")) : ""}${p.road ? row("Road", `${p.road} ft`) : ""}${p.building ? row("Building", `${p.building.floors} floors, ${p.building.flats.length} flats`) : ""}${row(p.building ? "Whole building" : "Price", money(p.price))}
+      ${p.buyer ? row(p.status === "sold" ? "Bought by" : "Booked by", esc(p.buyer.name)) : ""}</dl>`;
+  }
+  const w = bpTipBox.offsetWidth, h = bpTipBox.offsetHeight;  // beside the cursor, always inside the window
+  bpTipBox.style.transform = `translate(${e.clientX + 18 + w > innerWidth ? e.clientX - w - 18 : e.clientX + 18}px, ${Math.max(8, Math.min(innerHeight - h - 8, e.clientY - h / 2))}px)`;
+}
+// The rows of a layout and the roads beside them. Rows stand back to back in pairs: road, row, row, road, row, row, road.
+function bpRows(v) {
+  const by = {};
+  v.plots.forEach((p) => (by[p.row] ||= []).push(p));
+  const rows = Object.keys(by).sort((a, b) => a - b).map((k) => by[k]);
+  const roads = Array.from({ length: Math.floor(rows.length / 2) + 1 }, (_, j) => {  // as wide as most of the plots on it say
+    const n = {}; [...(rows[2 * j - 1] || []), ...(rows[2 * j] || [])].forEach((p) => p.road && (n[p.road] = (n[p.road] || 0) + 1));
+    return Number(Object.keys(n).sort((a, b) => n[b] - n[a])[0]) || 0;
+  });
+  return { rows, roads };
+}
+// Where every plot and road lies, in feet, from the plots' own sides.
+// shortcut: plots are straight rectangles in rows; add corner points per plot when curved roads or odd-shaped plots must be exact.
+const bpPlan = { plots: [] };
+function bpPlace(v) {
+  const { rows, roads } = bpRows(v), out = { plots: [], roads: [], W: 0 };
+  let z = 0;
+  const road = (ft) => { out.roads.push({ z, d: ft || 30, ft }); z += ft || 30; };
+  rows.forEach((ps, r) => {
+    if (r % 2 === 0) road(roads[r / 2]);
+    const deep = Math.max(...ps.map((p) => p.length));
+    let x = 0;
+    for (const p of ps) { out.plots.push({ p, x, z: r % 2 ? z + deep - p.length : z }); x += p.breadth; }
+    out.W = Math.max(out.W, x); z += deep;
+  });
+  road(rows.length % 2 ? 0 : roads[rows.length / 2]);  // the last road, at the gate
+  return { ...out, D: z };
+}
+// The flat map, turned on its side so the whole venture fits on one screen.
+const bpNarrow = matchMedia("(max-width: 640px)");
+function bpFlat(v) {
+  const { plots, roads, W, D } = bpPlace(v), side = D > W && !bpNarrow.matches, [w, h] = side ? [D, W] : [W, D], pc = (n, of) => `${(n / of * 100).toFixed(3)}%`;
+  const at = (x, z, a, b) => side ? `left:${pc(z, w)};top:${pc(W - x - a, h)};width:calc(${pc(b, w)} - 3px);height:calc(${pc(a, h)} - 3px)` : `left:${pc(x, w)};top:${pc(z, h)};width:calc(${pc(a, w)} - 3px);height:calc(${pc(b, h)} - 3px)`;  // a quarter turn to the left, not a mirror
+  const least = 24 / Math.min(...plots.map(({ p }) => Math.min(p.breadth, p.length)));  // big ventures scroll rather than shrink plots too small to click
+  bpPlan.plots = v.plots;
+  $("#bpMap").innerHTML = `<div class="bp-title"><div><b>${esc(v.name)}</b><span class="small muted">${esc(v.location || "")} · ${v.plots.length} plots · sides in feet</span></div><div class="bp-north" title="North">${side ? "←N" : "N↑"}</div></div>
+    <div class="bp-plan" style="aspect-ratio:${w}/${h};width:${bpNarrow.matches ? "100%" : `min(100%, ${(62 * w / h).toFixed(1)}vh)`};min-width:${Math.round(least * w)}px">
+    ${roads.map((r) => `<div class="bp-road ${side ? "side" : ""}" style="${at(0, r.z, W, r.d)}">${r.ft ? `${r.ft} ft road` : "Road"}</div>`).join("")}
+    ${plots.map(({ p, x, z }) => `<button type="button" class="plot ${p.status}" style="${at(x, z, p.breadth, p.length)}" data-sku="${esc(p.sku)}" aria-pressed="${p.sku === state.bp.sku}" aria-label="Plot ${p.no}: ${bpSides(p)}, ${PLOT_STATUS[p.status]}">
+      ${p.corner ? '<i class="corner"></i>' : ""}<b>${p.no}</b><span>${p.measured ? "" : "~"}${bpFt(p.breadth)}×${bpFt(p.length)}</span></button>`).join("")}</div>`;
+}
+bpNarrow.addEventListener("change", () => { if (state.page === "blueprint" && state.bp.data) renderBlueprint(); });
+$("#bpMap").addEventListener("pointermove", (e) => bpTip(e.target.closest("[data-sku]")?.dataset.sku, e));
+$("#bpMap").addEventListener("pointerleave", () => bpTip());
+$("#bpNote").addEventListener("click", (e) => { if (!e.target.closest("button")) return; $("#lyVenture").innerHTML = `<option>${esc(state.bp.venture)}</option>`; openPage("settings"); setTimeout(() => $("#lyForm").scrollIntoView({ block: "start" }), 900); });  // after Settings has loaded its cards
 function renderBlueprint() {
   const d = state.bp.data, v = d.ventures.find((x) => x.name === state.bp.venture) || d.ventures[0];
   if (!v) return;
@@ -2532,13 +2612,10 @@ function renderBlueprint() {
     $("#b3Empty").hidden = v.plots.some((p) => p.building);
     b3.r ? b3aim() : b3size();
   }
-  const rows = []; // blocks of ten with a road between them
-  for (let i = 0; i < v.plots.length; i += 10) rows.push(v.plots.slice(i, i + 10));
-  const cell = (p) => `<button type="button" class="plot ${p.status}" data-sku="${p.sku}" aria-pressed="${p.sku === state.bp.sku}" title="Plot ${p.no}: ${PLOT_STATUS[p.status]}">
-    ${p.corner ? '<i class="corner" title="Corner plot"></i>' : ""}<b>${p.no}</b><span>${p.building ? `${p.building.floors} floors` : `${p.size} yd`}</span></button>`;
-  const block = (ps) => { const r = []; for (let i = 0; i < ps.length; i += 5) r.push(`<div class="bp-row">${ps.slice(i, i + 5).map(cell).join("")}</div>`); return r.join(""); };
-  $("#bpMap").innerHTML = `<div class="bp-title"><div><b>${esc(v.name)}</b><span class="small muted">${esc(v.location || "")} · ${v.plots.length} plots</span></div><div class="bp-north" title="North">N↑</div></div>
-    <div class="bp-rows">${rows.map((ps, i) => (i ? `<div class="bp-road">40 ft road</div>` : "") + block(ps)).join("")}</div>`;
+  const rough = v.plots.filter((p) => !p.measured).length;
+  $("#bpNote").hidden = !flatMap || !rough;
+  $("#bpNote").innerHTML = `<span>${rough} of ${v.plots.length} plots have no measurements yet, so their sides are estimated from the area.</span>${state.user?.role === "admin" ? '<button class="btn sm" type="button">Add measurements</button>' : ""}`;
+  if (flatMap) bpFlat(v);
   plotDetail(v.plots.find((p) => p.sku === state.bp.sku), v);
 }
 loaders.blueprint = async () => {
@@ -3250,8 +3327,50 @@ loaders.settings = async () => {
   const [c, pb, ai] = await Promise.all([api("/v1/channels"), api("/v1/playbook"), api("/v1/ai"), loadTeam()]);
   renderChannels(c); renderAi(ai);
   $("#pbText").value = JSON.stringify(pb, null, 2);
-  if (!$("#bdForm").hidden && state.user?.role === "admin") await loadBuildings();
+  if (!$("#bdForm").hidden && state.user?.role === "admin") await Promise.all([loadLayout(), loadBuildings()]);
 };
+
+// Plot layout (real estate): the same sides and row for one or many plots
+const ly = { ventures: [], picked: new Set() };
+const lyNum = (id) => Number($(id).value) || null;
+const lyVenture = () => ly.ventures.find((v) => v.name === $("#lyVenture").value);
+const lyChosen = () => (lyVenture()?.plots || []).filter((p) => ly.picked.has(p.sku));
+async function loadLayout() {
+  const keep = $("#lyVenture").value;
+  ly.ventures = (await api("/v1/realestate/plots")).ventures;
+  $("#lyVenture").innerHTML = ly.ventures.map((v) => `<option ${v.name === keep ? "selected" : ""}>${esc(v.name)}</option>`).join("");
+  lyPlots();
+}
+function lyPlots() {
+  $("#lyPlots").innerHTML = (lyVenture()?.plots || []).map((p) => `<button type="button" class="${p.status}" data-lyplot="${esc(p.sku)}" aria-pressed="${ly.picked.has(p.sku)}"
+    title="${p.size || "–"} sq yd, row ${p.row}">${p.no ?? esc(p.sku)} · ${p.measured ? `${bpFt(p.breadth)}×${bpFt(p.length)}` : "not measured"}</button>`).join("");
+  lySum();
+}
+function lySum() {
+  const ps = lyChosen(), b = lyNum("#lyB"), l = lyNum("#lyL"), area = Math.round(b * l / 9);  // 9 sq ft = 1 sq yd
+  const off = b && l ? ps.filter((p) => p.size && Math.abs(area - p.size) > p.size * .02) : [];
+  $("#lySum").innerHTML = `<b>${ps.length}</b> plot${ps.length === 1 ? "" : "s"} chosen${b && l ? ` · ${bpFt(b)} × ${bpFt(l)} ft = <b>${area} sq yd</b>` : ""}`
+    + (off.length ? `<div style="color:var(--human);margin-top:4px">Plot ${off.slice(0, 8).map((p) => `${p.no} is sold as ${p.size} sq yd`).join(", ")}${off.length > 8 ? " and more" : ""}. Check the sides; an odd-shaped plot can differ. The area and price are not changed.</div>` : "");
+  $("#lySave").disabled = !ps.length || !b !== !l || !(b || lyNum("#lyR"));
+}
+$("#lyVenture").onchange = () => { ly.picked.clear(); lyPlots(); };
+$("#lyAll").onclick = () => { (lyVenture()?.plots || []).forEach((p) => p.measured || ly.picked.add(p.sku)); lyPlots(); };
+$("#lyPlots").addEventListener("click", (e) => {
+  const k = e.target.closest("[data-lyplot]")?.dataset.lyplot; if (!k) return;
+  if (!ly.picked.delete(k)) ly.picked.add(k);
+  const [p, more] = lyChosen();
+  if (p && !more) { $("#lyB").value = p.measured ? p.breadth : ""; $("#lyL").value = p.measured ? p.length : ""; $("#lyR").value = ""; }  // start from the first plot's sides
+  lyPlots();
+});
+$("#lyForm").addEventListener("input", lySum);
+$("#lyForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  busy($("#lySave"), async () => {
+    const r = await api("/v1/realestate/layout", { method: "PUT", body: { plots: lyChosen().map((p) => p.sku), breadth_ft: lyNum("#lyB"), length_ft: lyNum("#lyL"), row: lyNum("#lyR") } });
+    toast(`Saved: ${r.plots} plot${r.plots === 1 ? "" : "s"}. Open the flat map in Blueprint to see them.`);
+    ly.picked.clear(); await loadLayout();
+  }).then(lySum);
+});
 
 // Community & buildings (real estate): the same building on one or many plots
 const bd = { ventures: [], picked: new Set(), ex: [] };
